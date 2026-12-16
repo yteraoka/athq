@@ -2,7 +2,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +24,7 @@ const appID = "io.github.yteraoka.athq"
 
 func main() {
 	var (
+		// Settings given here win over the ones saved in the application.
 		cfg         core.Config
 		file        string
 		maxRows     int
@@ -76,14 +76,12 @@ func main() {
 		initialSQL = string(b)
 	}
 
-	svc, err := core.New(context.Background(), cfg)
-	if err != nil {
-		gui.ShowFatal(a, "athq", err)
-		return
-	}
-
-	ui := gui.New(a, gui.NewBackend(svc), gui.Options{InitialSQL: initialSQL, MaxRows: maxRows})
-	svc.OnWarning = ui.Warn
+	ui := gui.New(a, gui.Options{
+		Config:     cfg,
+		InitialSQL: initialSQL,
+		MaxRows:    maxRows,
+		Version:    version,
+	})
 	ui.Start()
 	ui.Window().ShowAndRun()
 	ui.Shutdown()

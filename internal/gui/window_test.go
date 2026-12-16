@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -30,13 +31,18 @@ type fakeBackend struct {
 	block   bool
 	started chan struct{}
 
+	// states answers GetQueryExecution: the state of each execution id,
+	// SUCCEEDED for any other.
+	states map[string]types.QueryExecutionState
+
 	// rec is shared with the backends WithConfig makes.
 	rec *recorder
 }
 
 type recorder struct {
-	mu   sync.Mutex
-	runs []fakeRun
+	mu    sync.Mutex
+	runs  []fakeRun
+	saves []string // the paths SaveResult wrote
 }
 
 type fakeRun struct {
@@ -50,6 +56,10 @@ func (f *fakeBackend) WithConfig(cfg core.Config) Backend {
 	next := *f
 	next.cfg = cfg
 	return &next
+}
+
+func (f *fakeBackend) ListWorkGroups(context.Context) ([]types.WorkGroupSummary, error) {
+	return []types.WorkGroupSummary{{Name: aws.String("primary")}, {Name: aws.String("adhoc")}}, nil
 }
 
 func (f *fakeBackend) DatabaseNames(context.Context) ([]string, error) { return f.databases, nil }
@@ -84,6 +94,24 @@ func (f *fakeBackend) RunStatement(ctx context.Context, sql string, onProgress c
 		return qe, f.runErr
 	}
 	return qe, nil
+}
+
+func (f *fakeBackend) GetQueryExecution(_ context.Context, id string) (*types.QueryExecution, error) {
+	state, ok := f.states[id]
+	if !ok {
+		state = types.QueryExecutionStateSucceeded
+	}
+	return &types.QueryExecution{
+		QueryExecutionId: aws.String(id),
+		Status:           &types.QueryExecutionStatus{State: state, StateChangeReason: aws.String("it broke")},
+	}, nil
+}
+
+func (f *fakeBackend) SaveResult(_ context.Context, _ *types.QueryExecution, path string) error {
+	f.rec.mu.Lock()
+	defer f.rec.mu.Unlock()
+	f.rec.saves = append(f.rec.saves, path)
+	return nil
 }
 
 func (f *fakeBackend) FetchResult(context.Context, *types.QueryExecution, int) (*core.ResultTable, error) {
@@ -130,17 +158,53 @@ func newFake() *fakeBackend {
 	}
 }
 
+// isolate keeps the developer's environment and files out of a test.
+func isolate(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, k := range []string{core.EnvWorkGroup, core.EnvDatabase, core.EnvOutputLocation, core.EnvCatalog, core.EnvPricePerTB, "AWS_PROFILE", "AWS_REGION"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv(core.EnvHistoryFile, filepath.Join(dir, "history.jsonl"))
+	t.Setenv(core.EnvSavedQueriesFile, filepath.Join(dir, "queries.jsonl"))
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(dir, "aws-config"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "aws-credentials"))
+}
+
+// connector hands out f, counting the connections it was asked for.
+type connector struct {
+	f       *fakeBackend
+	err     error
+	configs []core.Config
+}
+
+func (c *connector) connect(_ context.Context, cfg core.Config, _ func(error)) (Backend, error) {
+	c.configs = append(c.configs, cfg)
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.f.WithConfig(cfg), nil
+}
+
 // newTestUI builds a window whose background work runs synchronously, so
 // every action has finished by the time it returns.
-func newTestUI(t *testing.T, b Backend, sql string) *UI {
+func newTestUI(t *testing.T, f *fakeBackend, sql string) *UI {
 	t.Helper()
+	u, _ := newTestUIWith(t, f, sql, nil)
+	return u
+}
+
+func newTestUIWith(t *testing.T, f *fakeBackend, sql string, connErr error) (*UI, *connector) {
+	t.Helper()
+	isolate(t)
 	app := test.NewTempApp(t)
-	u := New(app, b, Options{InitialSQL: sql})
+	c := &connector{f: f, err: connErr}
+	u := New(app, Options{Config: f.cfg, Connect: c.connect, InitialSQL: sql})
 	u.goFn = func(f func()) { f() }
 	u.tick = 0
 	t.Cleanup(u.Shutdown)
 	u.Start()
-	return u
+	return u, c
 }
 
 // mainLoop stands in for the Fyne main goroutine when background work really

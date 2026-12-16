@@ -50,6 +50,15 @@ func (v *resultView) size() (rows, cols int) {
 	return len(v.rt.Rows), len(v.rt.Columns)
 }
 
+// value is the raw value of a cell, nil for SQL NULL or a cell that is not
+// there.
+func (v *resultView) value(row, col int) *string {
+	if v.rt == nil || row < 0 || row >= len(v.rt.Rows) {
+		return nil
+	}
+	return v.rt.Value(v.rt.Rows[row], col)
+}
+
 // cellText is what a cell shows, and whether it is SQL NULL.
 func (v *resultView) cellText(row, col int) (string, bool) {
 	if v.rt == nil || row < 0 || row >= len(v.rt.Rows) {

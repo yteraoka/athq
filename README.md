@@ -319,15 +319,28 @@ the tests.
 
 It reads the same environment variables as `athq` and accepts `--profile`,
 `--region`, `--workgroup`, `--database`, `--output-location`, `--catalog`,
-`--file` and `--max-rows`.
+`--file` and `--max-rows`. **File › Settings** chooses the AWS profile, the
+region, the work group, the result location, the data catalog and the price
+for the cost estimate, and keeps them for the next start along with the last
+database chosen. A flag wins over a saved setting, which wins over the
+environment. Opened from the desktop, the application does not see the
+`AWS_PROFILE` of a shell, so choosing the profile there is usually needed.
 
-| Key | Action |
+| Key (`cmd` instead of `ctrl` on macOS) | Action |
 | --- | --- |
-| `ctrl+enter` (`cmd+enter` on macOS) | run the query, or only the selected text |
-| `ctrl+r` (`cmd+r`) | reload the catalog |
+| `ctrl+enter` | run the query, or only the selected text |
+| `ctrl+s` / `ctrl+o` | save the query under a name / open a saved one |
+| `ctrl+shift+s` | save the whole result; the format follows the extension |
+| `ctrl+shift+h` | the history: open a query again or show its result |
+| `ctrl+r` | reload the catalog |
+| `ctrl+,` | the settings |
+| `ctrl+c` | copy the selected cell of the result |
 
 Clicking a column inserts its name at the cursor; **Insert** inserts the
-selected table as `database.table`.
+selected table as `database.table`. Above the result, **Copy** takes the
+selected cell, its row, or every row as TSV for a spreadsheet. Saved queries
+and the history are the same files the command line and the terminal browser
+use.
 
 ## License
 
