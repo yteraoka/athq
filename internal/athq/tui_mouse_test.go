@@ -1,6 +1,7 @@
 package athq
 
 import (
+	"github.com/yteraoka/athq/internal/core"
 	"path/filepath"
 	"testing"
 
@@ -255,7 +256,7 @@ func TestDraggingOutsideTheEditorDoesNotSelectItsText(t *testing.T) {
 
 func TestClickingTheSavedQueryPickerSelectsThenOpens(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queries.jsonl")
-	t.Setenv(envSavedQueriesFile, path)
+	t.Setenv(core.EnvSavedQueriesFile, path)
 	m := loadedTUI(t)
 	seedSavedQueries(t, path)
 	m = m.showSavedQueries(mustReadSavedQueries(t, path))
@@ -280,7 +281,7 @@ func TestClickingTheSavedQueryPickerSelectsThenOpens(t *testing.T) {
 
 func TestTheWheelMovesTheSavedQueryPicker(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queries.jsonl")
-	t.Setenv(envSavedQueriesFile, path)
+	t.Setenv(core.EnvSavedQueriesFile, path)
 	m := loadedTUI(t)
 	seedSavedQueries(t, path)
 	m = m.showSavedQueries(mustReadSavedQueries(t, path))

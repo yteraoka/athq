@@ -7,8 +7,8 @@ import (
 	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/spf13/cobra"
+	"github.com/yteraoka/athq/internal/core"
 )
 
 var workGroupCmd = &cobra.Command{
@@ -25,32 +25,29 @@ var workGroupListCmd = &cobra.Command{
 		ctx, stop := signalContext()
 		defer stop()
 
-		c, err := newClients(ctx)
+		svc, err := newService(ctx)
 		if err != nil {
 			return err
 		}
 
-		pager := athena.NewListWorkGroupsPaginator(c.athena, &athena.ListWorkGroupsInput{})
-		var rows [][]string
-		for pager.HasMorePages() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return fmt.Errorf("failed to list work groups: %w", err)
-			}
-			for _, wg := range page.WorkGroups {
-				engine := ""
-				if wg.EngineVersion != nil {
-					engine = aws.ToString(wg.EngineVersion.EffectiveEngineVersion)
-				}
-				rows = append(rows, []string{
-					aws.ToString(wg.Name),
-					string(wg.State),
-					engine,
-					aws.ToString(wg.Description),
-				})
-			}
+		groups, err := svc.ListWorkGroups(ctx)
+		if err != nil {
+			return err
 		}
-		return renderTable(cmd.OutOrStdout(), []string{"NAME", "STATE", "ENGINE", "DESCRIPTION"}, rows, nil, terminalWidth(os.Stdout))
+		rows := make([][]string, 0, len(groups))
+		for _, wg := range groups {
+			engine := ""
+			if wg.EngineVersion != nil {
+				engine = aws.ToString(wg.EngineVersion.EffectiveEngineVersion)
+			}
+			rows = append(rows, []string{
+				aws.ToString(wg.Name),
+				string(wg.State),
+				engine,
+				aws.ToString(wg.Description),
+			})
+		}
+		return core.RenderTable(cmd.OutOrStdout(), []string{"NAME", "STATE", "ENGINE", "DESCRIPTION"}, rows, nil, terminalWidth(os.Stdout))
 	},
 }
 
@@ -68,18 +65,14 @@ var workGroupDescCmd = &cobra.Command{
 		ctx, stop := signalContext()
 		defer stop()
 
-		c, err := newClients(ctx)
+		svc, err := newService(ctx)
 		if err != nil {
 			return err
 		}
 
-		out, err := c.athena.GetWorkGroup(ctx, &athena.GetWorkGroupInput{WorkGroup: aws.String(name)})
+		wg, err := svc.GetWorkGroup(ctx, name)
 		if err != nil {
-			return fmt.Errorf("failed to get the work group %s: %w", name, err)
-		}
-		wg := out.WorkGroup
-		if wg == nil {
-			return fmt.Errorf("work group %s not found", name)
+			return err
 		}
 
 		w := cmd.OutOrStdout()
@@ -109,7 +102,7 @@ var workGroupDescCmd = &cobra.Command{
 		printField(w, "PublishCloudWatchMetrics", formatBool(cfg.PublishCloudWatchMetricsEnabled))
 		printField(w, "RequesterPays", formatBool(cfg.RequesterPaysEnabled))
 		if cfg.BytesScannedCutoffPerQuery != nil {
-			printField(w, "BytesScannedCutoffPerQuery", humanBytes(*cfg.BytesScannedCutoffPerQuery))
+			printField(w, "BytesScannedCutoffPerQuery", core.HumanBytes(*cfg.BytesScannedCutoffPerQuery))
 		}
 		printField(w, "ExecutionRole", aws.ToString(cfg.ExecutionRole))
 		printField(w, "AdditionalConfiguration", aws.ToString(cfg.AdditionalConfiguration))

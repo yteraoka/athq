@@ -1,4 +1,4 @@
-package athq
+package core
 
 import "testing"
 

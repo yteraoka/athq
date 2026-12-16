@@ -1,99 +1,12 @@
 package athq
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/yteraoka/athq/internal/core"
 )
-
-const (
-	maxHistoryEntries = 1000
-	envHistoryFile    = "ATHQ_HISTORY_FILE"
-)
-
-type historyEntry struct {
-	Time               time.Time `json:"time"`
-	QueryExecutionID   string    `json:"query_execution_id"`
-	WorkGroup          string    `json:"work_group,omitempty"`
-	Database           string    `json:"database,omitempty"`
-	State              string    `json:"state"`
-	DataScannedInBytes int64     `json:"data_scanned_in_bytes"`
-	Query              string    `json:"query"`
-}
-
-func historyPath() (string, error) {
-	if v := os.Getenv(envHistoryFile); v != "" {
-		return v, nil
-	}
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return "", fmt.Errorf("failed to locate the cache directory: %w", err)
-	}
-	return filepath.Join(dir, "athq", "history.jsonl"), nil
-}
-
-// appendHistory adds one entry, keeping at most maxHistoryEntries lines. The
-// file can hold query text, so it is written user readable only.
-func appendHistory(path string, e historyEntry) error {
-	entries, err := readHistoryFile(path)
-	if err != nil {
-		return err
-	}
-	entries = append(entries, e)
-	if len(entries) > maxHistoryEntries {
-		entries = entries[len(entries)-maxHistoryEntries:]
-	}
-
-	return writeJSONLAtomic(path, func(enc *json.Encoder) error {
-		for _, entry := range entries {
-			if err := enc.Encode(entry); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func readHistoryFile(path string) ([]historyEntry, error) {
-	return readJSONLFile[historyEntry](path)
-}
-
-// readHistory returns the newest n entries, oldest first. n <= 0 returns all.
-func readHistory(path string, n int) ([]historyEntry, error) {
-	entries, err := readHistoryFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if n > 0 && len(entries) > n {
-		entries = entries[len(entries)-n:]
-	}
-	return entries, nil
-}
-
-// lastSucceeded returns the most recent successful execution.
-func lastSucceeded(entries []historyEntry) (historyEntry, bool) {
-	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].State == "SUCCEEDED" {
-			return entries[i], true
-		}
-	}
-	return historyEntry{}, false
-}
-
-func recordHistory(e historyEntry) {
-	path, err := historyPath()
-	if err != nil {
-		return
-	}
-	if err := appendHistory(path, e); err != nil {
-		fmt.Fprintln(os.Stderr, "athq: warning:", err)
-	}
-}
 
 var historyOpts struct {
 	count int
@@ -106,11 +19,11 @@ var historyCmd = &cobra.Command{
 	Short:   "Show recently run queries",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		path, err := historyPath()
+		path, err := core.HistoryPath()
 		if err != nil {
 			return err
 		}
-		entries, err := readHistory(path, historyOpts.count)
+		entries, err := core.ReadHistory(path, historyOpts.count)
 		if err != nil {
 			return err
 		}
@@ -129,7 +42,7 @@ var historyCmd = &cobra.Command{
 					e.Time.Local().Format("2006-01-02 15:04:05"),
 					e.QueryExecutionID,
 					e.State,
-					humanBytes(e.DataScannedInBytes),
+					core.HumanBytes(e.DataScannedInBytes),
 					e.Query,
 				)
 			}
@@ -144,18 +57,12 @@ var historyCmd = &cobra.Command{
 				e.Time.Local().Format("2006-01-02 15:04:05"),
 				e.QueryExecutionID,
 				e.State,
-				humanBytes(e.DataScannedInBytes),
-				summarizeQuery(e.Query),
+				core.HumanBytes(e.DataScannedInBytes),
+				core.SummarizeQuery(e.Query),
 			})
 		}
-		return renderTable(cmd.OutOrStdout(), headers, rows, []bool{false, false, false, true, false}, terminalWidth(os.Stdout))
+		return core.RenderTable(cmd.OutOrStdout(), headers, rows, []bool{false, false, false, true, false}, terminalWidth(os.Stdout))
 	},
-}
-
-// summarizeQuery folds a query onto one line for the listing.
-func summarizeQuery(q string) string {
-	fields := strings.Fields(q)
-	return strings.Join(fields, " ")
 }
 
 func init() {

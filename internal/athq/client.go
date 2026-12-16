@@ -2,39 +2,17 @@ package athq
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/athena"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/yteraoka/athq/internal/core"
 )
 
-type clients struct {
-	athena *athena.Client
-	s3     *s3.Client
-	region string
-}
-
-func newClients(ctx context.Context) (*clients, error) {
-	var optFns []func(*config.LoadOptions) error
-	if opts.region != "" {
-		optFns = append(optFns, config.WithRegion(opts.region))
-	}
-	if opts.profile != "" {
-		optFns = append(optFns, config.WithSharedConfigProfile(opts.profile))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, optFns...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load AWS config: %w", err)
-	}
-	return &clients{
-		athena: athena.NewFromConfig(cfg),
-		s3:     s3.NewFromConfig(cfg),
-		region: cfg.Region,
-	}, nil
+// newService connects to AWS with the configuration from the flags and the
+// environment.
+func newService(ctx context.Context) (*core.Service, error) {
+	return core.New(ctx, coreConfig())
 }
 
 // signalContext returns a context that is canceled on SIGINT/SIGTERM so a

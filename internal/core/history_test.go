@@ -1,4 +1,4 @@
-package athq
+package core
 
 import (
 	"fmt"
@@ -12,7 +12,7 @@ func TestAppendAndReadHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "history.jsonl")
 
 	for i := 1; i <= 3; i++ {
-		err := appendHistory(path, historyEntry{
+		err := AppendHistory(path, HistoryEntry{
 			Time:             time.Now(),
 			QueryExecutionID: fmt.Sprintf("id-%d", i),
 			State:            "SUCCEEDED",
@@ -23,7 +23,7 @@ func TestAppendAndReadHistory(t *testing.T) {
 		}
 	}
 
-	entries, err := readHistory(path, 2)
+	entries, err := ReadHistory(path, 2)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -37,7 +37,7 @@ func TestAppendAndReadHistory(t *testing.T) {
 
 func TestHistoryIsWrittenUserOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.jsonl")
-	if err := appendHistory(path, historyEntry{QueryExecutionID: "id"}); err != nil {
+	if err := AppendHistory(path, HistoryEntry{QueryExecutionID: "id"}); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	fi, err := os.Stat(path)
@@ -52,22 +52,22 @@ func TestHistoryIsWrittenUserOnly(t *testing.T) {
 func TestHistoryDropsTheOldestEntries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.jsonl")
 
-	entries := make([]historyEntry, 0, maxHistoryEntries+5)
+	entries := make([]HistoryEntry, 0, maxHistoryEntries+5)
 	for i := 0; i < maxHistoryEntries+5; i++ {
-		entries = append(entries, historyEntry{QueryExecutionID: fmt.Sprintf("id-%d", i)})
+		entries = append(entries, HistoryEntry{QueryExecutionID: fmt.Sprintf("id-%d", i)})
 	}
 	// Seed everything but the last one directly, then append through the
 	// normal path so the trimming runs.
 	for _, e := range entries[:len(entries)-1] {
-		if err := appendHistory(path, e); err != nil {
+		if err := AppendHistory(path, e); err != nil {
 			t.Fatalf("got error %v, want none", err)
 		}
 	}
-	if err := appendHistory(path, entries[len(entries)-1]); err != nil {
+	if err := AppendHistory(path, entries[len(entries)-1]); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 
-	got, err := readHistory(path, 0)
+	got, err := ReadHistory(path, 0)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -80,7 +80,7 @@ func TestHistoryDropsTheOldestEntries(t *testing.T) {
 }
 
 func TestReadHistoryOfAMissingFile(t *testing.T) {
-	entries, err := readHistory(filepath.Join(t.TempDir(), "none.jsonl"), 10)
+	entries, err := ReadHistory(filepath.Join(t.TempDir(), "none.jsonl"), 10)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -95,7 +95,7 @@ func TestReadHistorySkipsDamagedLines(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := readHistory(path, 0)
+	entries, err := ReadHistory(path, 0)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -105,12 +105,12 @@ func TestReadHistorySkipsDamagedLines(t *testing.T) {
 }
 
 func TestLastSucceededSkipsFailures(t *testing.T) {
-	entries := []historyEntry{
+	entries := []HistoryEntry{
 		{QueryExecutionID: "old", State: "SUCCEEDED"},
 		{QueryExecutionID: "new", State: "SUCCEEDED"},
 		{QueryExecutionID: "broken", State: "FAILED"},
 	}
-	got, ok := lastSucceeded(entries)
+	got, ok := LastSucceeded(entries)
 	if !ok {
 		t.Fatal("got ok = false, want true")
 	}
@@ -120,14 +120,14 @@ func TestLastSucceededSkipsFailures(t *testing.T) {
 }
 
 func TestLastSucceededWithoutAnySuccess(t *testing.T) {
-	if _, ok := lastSucceeded([]historyEntry{{State: "FAILED"}}); ok {
+	if _, ok := LastSucceeded([]HistoryEntry{{State: "FAILED"}}); ok {
 		t.Error("got ok = true, want false")
 	}
 }
 
 func TestHistoryPathHonoursTheEnvironment(t *testing.T) {
-	t.Setenv(envHistoryFile, "/tmp/athq-history.jsonl")
-	got, err := historyPath()
+	t.Setenv(EnvHistoryFile, "/tmp/athq-history.jsonl")
+	got, err := HistoryPath()
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -137,7 +137,7 @@ func TestHistoryPathHonoursTheEnvironment(t *testing.T) {
 }
 
 func TestSummarizeQueryFoldsWhitespace(t *testing.T) {
-	if got := summarizeQuery("SELECT *\n  FROM t\nWHERE x = 1"); got != "SELECT * FROM t WHERE x = 1" {
+	if got := SummarizeQuery("SELECT *\n  FROM t\nWHERE x = 1"); got != "SELECT * FROM t WHERE x = 1" {
 		t.Errorf("got = %q, want it on one line", got)
 	}
 }

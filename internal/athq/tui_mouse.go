@@ -144,7 +144,7 @@ func (m tuiModel) clickColumn(row int) (tea.Model, tea.Cmd) {
 	m.editor.Blur()
 	m.colCursor = i
 	m.colOffset = scrollOffset(m.colCursor, m.colOffset, m.columnsVisibleRows())
-	return m.insert(columns[i].name)
+	return m.insert(columns[i].Name)
 }
 
 // clickSavedQuery selects an entry of the picker, and opens the one that is

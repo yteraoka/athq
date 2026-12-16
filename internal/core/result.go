@@ -1,4 +1,4 @@
-package athq
+package core
 
 import (
 	"bufio"
@@ -18,82 +18,82 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-type outputFormat string
+type OutputFormat string
 
 const (
-	formatTable outputFormat = "table"
-	formatCSV   outputFormat = "csv"
-	formatTSV   outputFormat = "tsv"
-	formatJSON  outputFormat = "json"
-	formatJSONL outputFormat = "jsonl"
-	formatRaw   outputFormat = "raw"
+	FormatTable OutputFormat = "table"
+	FormatCSV   OutputFormat = "csv"
+	FormatTSV   OutputFormat = "tsv"
+	FormatJSON  OutputFormat = "json"
+	FormatJSONL OutputFormat = "jsonl"
+	FormatRaw   OutputFormat = "raw"
 )
 
-// formatFromPath guesses the output format from the extension of the
+// FormatFromPath guesses the output format from the extension of the
 // destination path. Anything unknown is treated as CSV, which is what Athena
 // itself writes to S3.
-func formatFromPath(path string) outputFormat {
+func FormatFromPath(path string) OutputFormat {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".tsv":
-		return formatTSV
+		return FormatTSV
 	case ".json":
-		return formatJSON
+		return FormatJSON
 	case ".jsonl", ".ndjson":
-		return formatJSONL
+		return FormatJSONL
 	case ".txt":
-		return formatRaw
+		return FormatRaw
 	default:
-		return formatCSV
+		return FormatCSV
 	}
 }
 
-func parseFormat(s string) (outputFormat, error) {
-	switch outputFormat(strings.ToLower(s)) {
-	case formatTable:
-		return formatTable, nil
-	case formatCSV:
-		return formatCSV, nil
-	case formatTSV:
-		return formatTSV, nil
-	case formatJSON:
-		return formatJSON, nil
-	case formatJSONL:
-		return formatJSONL, nil
-	case formatRaw:
-		return formatRaw, nil
+func ParseFormat(s string) (OutputFormat, error) {
+	switch OutputFormat(strings.ToLower(s)) {
+	case FormatTable:
+		return FormatTable, nil
+	case FormatCSV:
+		return FormatCSV, nil
+	case FormatTSV:
+		return FormatTSV, nil
+	case FormatJSON:
+		return FormatJSON, nil
+	case FormatJSONL:
+		return FormatJSONL, nil
+	case FormatRaw:
+		return FormatRaw, nil
 	}
 	return "", fmt.Errorf("unknown format %q: want table, csv, tsv, json, jsonl or raw", s)
 }
 
-type column struct {
-	name string
-	typ  string
+type Column struct {
+	Name string
+	Type string
 }
 
-// resultTable is the in-memory form of a query result. Values are pointers so
+// ResultTable is the in-memory form of a query result. Values are pointers so
 // that SQL NULL stays distinguishable from an empty string.
-type resultTable struct {
-	columns   []column
-	rows      [][]*string
-	truncated bool
+type ResultTable struct {
+	Columns   []Column
+	Rows      [][]*string
+	Truncated bool
 }
 
-func (rt *resultTable) value(row []*string, i int) *string {
+func (rt *ResultTable) Value(row []*string, i int) *string {
 	if i < len(row) {
 		return row[i]
 	}
 	return nil
 }
 
-// fetchResults pages through GetQueryResults. When limit is greater than zero
+// FetchResults pages through GetQueryResults. When limit is greater than zero
 // it stops after that many rows and marks the table as truncated.
-func fetchResults(ctx context.Context, api athena.GetQueryResultsAPIClient, executionID string, statementType types.StatementType, limit int) (*resultTable, error) {
+func FetchResults(ctx context.Context, api athena.GetQueryResultsAPIClient, executionID string, statementType types.StatementType, limit int) (*ResultTable, error) {
 	pager := athena.NewGetQueryResultsPaginator(api, &athena.GetQueryResultsInput{
 		QueryExecutionId: aws.String(executionID),
 		MaxResults:       aws.Int32(1000),
 	})
 
-	rt := &resultTable{}
+	rt := &ResultTable{}
 	firstPage := true
 	for pager.HasMorePages() {
 		page, err := pager.NextPage(ctx)
@@ -103,11 +103,11 @@ func fetchResults(ctx context.Context, api athena.GetQueryResultsAPIClient, exec
 		if page.ResultSet == nil {
 			break
 		}
-		if rt.columns == nil && page.ResultSet.ResultSetMetadata != nil {
+		if rt.Columns == nil && page.ResultSet.ResultSetMetadata != nil {
 			for _, ci := range page.ResultSet.ResultSetMetadata.ColumnInfo {
-				rt.columns = append(rt.columns, column{
-					name: aws.ToString(ci.Name),
-					typ:  aws.ToString(ci.Type),
+				rt.Columns = append(rt.Columns, Column{
+					Name: aws.ToString(ci.Name),
+					Type: aws.ToString(ci.Type),
 				})
 			}
 		}
@@ -124,52 +124,52 @@ func fetchResults(ctx context.Context, api athena.GetQueryResultsAPIClient, exec
 		}
 
 		for _, r := range rows {
-			if limit > 0 && len(rt.rows) >= limit {
-				rt.truncated = true
+			if limit > 0 && len(rt.Rows) >= limit {
+				rt.Truncated = true
 				return rt, nil
 			}
 			vals := make([]*string, len(r.Data))
 			for i, d := range r.Data {
 				vals[i] = d.VarCharValue
 			}
-			rt.rows = append(rt.rows, vals)
+			rt.Rows = append(rt.Rows, vals)
 		}
 	}
 	return rt, nil
 }
 
-func writeResult(w io.Writer, rt *resultTable, f outputFormat, maxWidth int) error {
+func WriteResult(w io.Writer, rt *ResultTable, f OutputFormat, maxWidth int) error {
 	switch f {
-	case formatCSV:
+	case FormatCSV:
 		return writeSeparated(w, rt, ',')
-	case formatTSV:
+	case FormatTSV:
 		return writeSeparated(w, rt, '\t')
-	case formatJSON:
+	case FormatJSON:
 		return writeJSON(w, rt)
-	case formatJSONL:
+	case FormatJSONL:
 		return writeJSONL(w, rt)
-	case formatRaw:
+	case FormatRaw:
 		return writeRaw(w, rt)
 	default:
 		return writeTable(w, rt, maxWidth)
 	}
 }
 
-func writeSeparated(w io.Writer, rt *resultTable, comma rune) error {
+func writeSeparated(w io.Writer, rt *ResultTable, comma rune) error {
 	cw := csv.NewWriter(w)
 	cw.Comma = comma
 
-	rec := make([]string, len(rt.columns))
-	for i, c := range rt.columns {
-		rec[i] = c.name
+	rec := make([]string, len(rt.Columns))
+	for i, c := range rt.Columns {
+		rec[i] = c.Name
 	}
 	if err := cw.Write(rec); err != nil {
 		return err
 	}
-	for _, row := range rt.rows {
+	for _, row := range rt.Rows {
 		for i := range rec {
 			rec[i] = ""
-			if v := rt.value(row, i); v != nil {
+			if v := rt.Value(row, i); v != nil {
 				rec[i] = *v
 			}
 		}
@@ -181,9 +181,9 @@ func writeSeparated(w io.Writer, rt *resultTable, comma rune) error {
 	return cw.Error()
 }
 
-func writeJSON(w io.Writer, rt *resultTable) error {
+func writeJSON(w io.Writer, rt *ResultTable) error {
 	bw := bufio.NewWriter(w)
-	if len(rt.rows) == 0 {
+	if len(rt.Rows) == 0 {
 		if _, err := bw.WriteString("[]\n"); err != nil {
 			return err
 		}
@@ -192,7 +192,7 @@ func writeJSON(w io.Writer, rt *resultTable) error {
 	if _, err := bw.WriteString("[\n"); err != nil {
 		return err
 	}
-	for i, row := range rt.rows {
+	for i, row := range rt.Rows {
 		if i > 0 {
 			if _, err := bw.WriteString(",\n"); err != nil {
 				return err
@@ -211,9 +211,9 @@ func writeJSON(w io.Writer, rt *resultTable) error {
 	return bw.Flush()
 }
 
-func writeJSONL(w io.Writer, rt *resultTable) error {
+func writeJSONL(w io.Writer, rt *ResultTable) error {
 	bw := bufio.NewWriter(w)
-	for _, row := range rt.rows {
+	for _, row := range rt.Rows {
 		if err := encodeRowObject(bw, rt, row); err != nil {
 			return err
 		}
@@ -226,12 +226,12 @@ func writeJSONL(w io.Writer, rt *resultTable) error {
 
 // writeRaw prints the values without any decoration, which is what a single
 // column result such as SHOW CREATE TABLE wants.
-func writeRaw(w io.Writer, rt *resultTable) error {
+func writeRaw(w io.Writer, rt *ResultTable) error {
 	bw := bufio.NewWriter(w)
-	for _, row := range rt.rows {
+	for _, row := range rt.Rows {
 		parts := make([]string, 0, len(row))
-		for i := range rt.columns {
-			if v := rt.value(row, i); v != nil {
+		for i := range rt.Columns {
+			if v := rt.Value(row, i); v != nil {
 				parts = append(parts, *v)
 			} else {
 				parts = append(parts, "")
@@ -246,17 +246,17 @@ func writeRaw(w io.Writer, rt *resultTable) error {
 
 // encodeRowObject writes one JSON object, keeping the column order that maps
 // cannot preserve.
-func encodeRowObject(bw *bufio.Writer, rt *resultTable, row []*string) error {
+func encodeRowObject(bw *bufio.Writer, rt *ResultTable, row []*string) error {
 	if err := bw.WriteByte('{'); err != nil {
 		return err
 	}
-	for i, c := range rt.columns {
+	for i, c := range rt.Columns {
 		if i > 0 {
 			if err := bw.WriteByte(','); err != nil {
 				return err
 			}
 		}
-		key, err := marshalJSON(c.name)
+		key, err := marshalJSON(c.Name)
 		if err != nil {
 			return err
 		}
@@ -266,7 +266,7 @@ func encodeRowObject(bw *bufio.Writer, rt *resultTable, row []*string) error {
 		if err := bw.WriteByte(':'); err != nil {
 			return err
 		}
-		val, err := marshalJSON(jsonValue(rt.value(row, i), c.typ))
+		val, err := marshalJSON(jsonValue(rt.Value(row, i), c.Type))
 		if err != nil {
 			return err
 		}
@@ -311,7 +311,7 @@ func marshalJSON(v any) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-func isNumericType(typ string) bool {
+func IsNumericType(typ string) bool {
 	switch typ {
 	case "tinyint", "smallint", "integer", "int", "bigint", "float", "real", "double", "decimal":
 		return true
@@ -319,18 +319,18 @@ func isNumericType(typ string) bool {
 	return false
 }
 
-func writeTable(w io.Writer, rt *resultTable, maxWidth int) error {
-	headers := make([]string, len(rt.columns))
-	rightAlign := make([]bool, len(rt.columns))
-	for i, c := range rt.columns {
-		headers[i] = c.name
-		rightAlign[i] = isNumericType(c.typ)
+func writeTable(w io.Writer, rt *ResultTable, maxWidth int) error {
+	headers := make([]string, len(rt.Columns))
+	rightAlign := make([]bool, len(rt.Columns))
+	for i, c := range rt.Columns {
+		headers[i] = c.Name
+		rightAlign[i] = IsNumericType(c.Type)
 	}
-	rows := make([][]string, 0, len(rt.rows))
-	for _, row := range rt.rows {
-		cells := make([]string, len(rt.columns))
-		for i := range rt.columns {
-			if v := rt.value(row, i); v != nil {
+	rows := make([][]string, 0, len(rt.Rows))
+	for _, row := range rt.Rows {
+		cells := make([]string, len(rt.Columns))
+		for i := range rt.Columns {
+			if v := rt.Value(row, i); v != nil {
 				cells[i] = *v
 			} else {
 				cells[i] = "NULL"
@@ -338,7 +338,7 @@ func writeTable(w io.Writer, rt *resultTable, maxWidth int) error {
 		}
 		rows = append(rows, cells)
 	}
-	return renderTable(w, headers, rows, rightAlign, maxWidth)
+	return RenderTable(w, headers, rows, rightAlign, maxWidth)
 }
 
 const (
@@ -347,10 +347,10 @@ const (
 	minShrunkenWidth = 8
 )
 
-// renderTable prints a fixed width table. Cells wider than the column are cut
+// RenderTable prints a fixed width table. Cells wider than the column are cut
 // with an ellipsis, and columns are shrunk until the whole table fits maxWidth
 // (zero means unlimited).
-func renderTable(w io.Writer, headers []string, rows [][]string, rightAlign []bool, maxWidth int) error {
+func RenderTable(w io.Writer, headers []string, rows [][]string, rightAlign []bool, maxWidth int) error {
 	if len(headers) == 0 {
 		return nil
 	}
@@ -363,7 +363,7 @@ func renderTable(w io.Writer, headers []string, rows [][]string, rightAlign []bo
 			if i >= len(row) {
 				continue
 			}
-			if n := runewidth.StringWidth(sanitizeCell(row[i])); n > widths[i] {
+			if n := runewidth.StringWidth(SanitizeCell(row[i])); n > widths[i] {
 				widths[i] = n
 			}
 		}
@@ -386,7 +386,7 @@ func renderTable(w io.Writer, headers []string, rows [][]string, rightAlign []bo
 		for i := range headers {
 			cell := ""
 			if i < len(cells) {
-				cell = sanitizeCell(cells[i])
+				cell = SanitizeCell(cells[i])
 			}
 			if runewidth.StringWidth(cell) > widths[i] {
 				cell = runewidth.Truncate(cell, widths[i], "…")
@@ -452,6 +452,6 @@ func shrinkToWidth(widths []int, maxWidth int) {
 
 var cellReplacer = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
-func sanitizeCell(s string) string {
+func SanitizeCell(s string) string {
 	return cellReplacer.Replace(s)
 }

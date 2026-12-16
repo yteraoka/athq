@@ -1,6 +1,7 @@
 package athq
 
 import (
+	"github.com/yteraoka/athq/internal/core"
 	"strings"
 	"testing"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func TestWorkGroupPrefersTheFlagOverTheEnvironment(t *testing.T) {
-	t.Setenv(envWorkGroup, "from-env")
+	t.Setenv(core.EnvWorkGroup, "from-env")
 	opts.workGroup = "from-flag"
 	t.Cleanup(func() { opts.workGroup = "" })
 
@@ -18,7 +19,7 @@ func TestWorkGroupPrefersTheFlagOverTheEnvironment(t *testing.T) {
 }
 
 func TestWorkGroupFallsBackToTheEnvironment(t *testing.T) {
-	t.Setenv(envWorkGroup, "analytics")
+	t.Setenv(core.EnvWorkGroup, "analytics")
 	opts.workGroup = ""
 
 	if got := workGroup(); got != "analytics" {
@@ -27,25 +28,25 @@ func TestWorkGroupFallsBackToTheEnvironment(t *testing.T) {
 }
 
 func TestWorkGroupDefaultsToPrimary(t *testing.T) {
-	t.Setenv(envWorkGroup, "")
+	t.Setenv(core.EnvWorkGroup, "")
 	opts.workGroup = ""
 
-	if got := workGroup(); got != defaultWorkGroup {
-		t.Errorf("got = %q, want %q", got, defaultWorkGroup)
+	if got := workGroup(); got != core.DefaultWorkGroup {
+		t.Errorf("got = %q, want %q", got, core.DefaultWorkGroup)
 	}
 }
 
 func TestCatalogDefaultsToTheGlueCatalog(t *testing.T) {
-	t.Setenv(envCatalog, "")
+	t.Setenv(core.EnvCatalog, "")
 	opts.catalog = ""
 
-	if got := catalog(); got != defaultCatalog {
-		t.Errorf("got = %q, want %q", got, defaultCatalog)
+	if got := coreConfig().Catalog; got != core.DefaultCatalog {
+		t.Errorf("got = %q, want %q", got, core.DefaultCatalog)
 	}
 }
 
 func TestRequireDatabaseFailsWhenUnset(t *testing.T) {
-	t.Setenv(envDatabase, "")
+	t.Setenv(core.EnvDatabase, "")
 	opts.database = ""
 
 	if _, err := requireDatabase(); err == nil {

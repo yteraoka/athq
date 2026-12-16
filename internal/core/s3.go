@@ -1,4 +1,4 @@
-package athq
+package core
 
 import (
 	"context"
@@ -33,12 +33,12 @@ func parseS3URI(uri string) (bucket, key string, err error) {
 // copyS3Object streams an S3 object to w. It is used to hand over the CSV that
 // Athena already wrote, which keeps quoting intact and avoids paging through
 // GetQueryResults.
-func copyS3Object(ctx context.Context, c *clients, uri string, w io.Writer) (int64, error) {
+func (s *Service) copyS3Object(ctx context.Context, uri string, w io.Writer) (int64, error) {
 	bucket, key, err := parseS3URI(uri)
 	if err != nil {
 		return 0, err
 	}
-	out, err := c.s3.GetObject(ctx, &s3.GetObjectInput{
+	out, err := s.s3.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
 	})
@@ -54,8 +54,8 @@ func copyS3Object(ctx context.Context, c *clients, uri string, w io.Writer) (int
 	return n, nil
 }
 
-// createFile opens dest for writing, creating any missing parent directories.
-func createFile(dest string) (*os.File, error) {
+// CreateFile opens dest for writing, creating any missing parent directories.
+func CreateFile(dest string) (*os.File, error) {
 	if dir := filepath.Dir(dest); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, fmt.Errorf("failed to create %s: %w", dir, err)

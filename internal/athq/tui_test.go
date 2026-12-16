@@ -3,6 +3,7 @@ package athq
 import (
 	"context"
 	"errors"
+	"github.com/yteraoka/athq/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,9 +21,9 @@ const testWorkGroup = "primary"
 
 func newTestTUI(t *testing.T, width, height int) tuiModel {
 	t.Helper()
-	t.Setenv(envDatabase, "")
-	t.Setenv(envWorkGroup, testWorkGroup)
-	t.Setenv(envOutputLocation, "")
+	t.Setenv(core.EnvDatabase, "")
+	t.Setenv(core.EnvWorkGroup, testWorkGroup)
+	t.Setenv(core.EnvOutputLocation, "")
 	t.Setenv(envVim, "") // the default, whatever the developer's environment says
 	opts.database = ""
 	opts.workGroup = ""
@@ -44,12 +45,12 @@ func loadedTUI(t *testing.T) tuiModel {
 
 	next, _ = m.Update(msgTUITables{
 		database: "analytics",
-		tables: []tuiTable{
-			{name: "events", columns: []tuiColumn{
-				{name: "event_id", typ: "varchar"},
-				{name: "dt", typ: "varchar", partition: true},
+		tables: []core.Table{
+			{Name: "events", Columns: []core.TableColumn{
+				{Name: "event_id", Type: "varchar"},
+				{Name: "dt", Type: "varchar", Partition: true},
 			}},
-			{name: "sessions"},
+			{Name: "sessions"},
 		},
 	})
 	m = next.(tuiModel)
@@ -98,8 +99,8 @@ func pressKey(t *testing.T, m tuiModel, s string) tuiModel {
 
 func TestCatalogRowsShowsTablesOfExpandedDatabasesOnly(t *testing.T) {
 	databases := []tuiDatabase{
-		{name: "a", expanded: true, tables: []tuiTable{{name: "t1"}, {name: "t2"}}},
-		{name: "b", tables: []tuiTable{{name: "t3"}}},
+		{name: "a", expanded: true, tables: []core.Table{{Name: "t1"}, {Name: "t2"}}},
+		{name: "b", tables: []core.Table{{Name: "t3"}}},
 	}
 	rows := catalogRows(databases)
 	if len(rows) != 4 {
@@ -156,9 +157,9 @@ func TestViewShowsThePartitionProjectionFormat(t *testing.T) {
 	m = next.(tuiModel)
 	next, _ = m.Update(msgTUITables{
 		database: "logs",
-		tables: []tuiTable{
-			{name: "events", columns: []tuiColumn{
-				{name: "dt", typ: "string", partition: true, projection: "date yyyy/MM/dd"},
+		tables: []core.Table{
+			{Name: "events", Columns: []core.TableColumn{
+				{Name: "dt", Type: "string", Partition: true, Projection: "date yyyy/MM/dd"},
 			}},
 		},
 	})
@@ -500,9 +501,9 @@ func TestQueryDoneFillsTheResultPane(t *testing.T) {
 	m := loadedTUI(t)
 	m.running = true
 
-	rt := &resultTable{
-		columns: []column{{name: "n", typ: "bigint"}},
-		rows:    [][]*string{{aws.String("42")}},
+	rt := &core.ResultTable{
+		Columns: []core.Column{{Name: "n", Type: "bigint"}},
+		Rows:    [][]*string{{aws.String("42")}},
 	}
 	qe := &types.QueryExecution{
 		QueryExecutionId: aws.String("abc"),

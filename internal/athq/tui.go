@@ -6,11 +6,12 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/yteraoka/athq/internal/core"
 )
 
 // runTUI opens the three pane browser: the catalog on top, the editor in the
 // middle and the result at the bottom.
-func runTUI(ctx context.Context, c *clients, initialSQL string, maxRows int) error {
+func runTUI(ctx context.Context, svc *core.Service, initialSQL string, maxRows int) error {
 	var options []tea.ProgramOption
 
 	// The query may have arrived on a pipe, in which case stdin is exhausted
@@ -24,7 +25,7 @@ func runTUI(ctx context.Context, c *clients, initialSQL string, maxRows int) err
 		options = append(options, tea.WithInput(tty))
 	}
 
-	p := tea.NewProgram(newTUIModel(ctx, c, initialSQL, maxRows), options...)
+	p := tea.NewProgram(newTUIModel(ctx, svc, initialSQL, maxRows), options...)
 	if _, err := p.Run(); err != nil {
 		return fmt.Errorf("the TUI failed: %w", err)
 	}

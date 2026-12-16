@@ -1,14 +1,11 @@
 package athq
 
 import (
-	"context"
-	"fmt"
 	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/athena"
-	"github.com/aws/aws-sdk-go-v2/service/athena/types"
 	"github.com/spf13/cobra"
+	"github.com/yteraoka/athq/internal/core"
 )
 
 var databaseCmd = &cobra.Command{
@@ -25,12 +22,12 @@ var databaseListCmd = &cobra.Command{
 		ctx, stop := signalContext()
 		defer stop()
 
-		c, err := newClients(ctx)
+		svc, err := newService(ctx)
 		if err != nil {
 			return err
 		}
 
-		databases, err := listDatabases(ctx, c)
+		databases, err := svc.ListDatabases(ctx)
 		if err != nil {
 			return err
 		}
@@ -41,26 +38,8 @@ var databaseListCmd = &cobra.Command{
 				aws.ToString(db.Description),
 			})
 		}
-		return renderTable(cmd.OutOrStdout(), []string{"NAME", "DESCRIPTION"}, rows, nil, terminalWidth(os.Stdout))
+		return core.RenderTable(cmd.OutOrStdout(), []string{"NAME", "DESCRIPTION"}, rows, nil, terminalWidth(os.Stdout))
 	},
-}
-
-// listDatabases reads the catalog directly, so no query is run and nothing is
-// billed.
-func listDatabases(ctx context.Context, c *clients) ([]types.Database, error) {
-	pager := athena.NewListDatabasesPaginator(c.athena, &athena.ListDatabasesInput{
-		CatalogName: aws.String(catalog()),
-		WorkGroup:   aws.String(workGroup()),
-	})
-	var databases []types.Database
-	for pager.HasMorePages() {
-		page, err := pager.NextPage(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to list databases: %w", err)
-		}
-		databases = append(databases, page.DatabaseList...)
-	}
-	return databases, nil
 }
 
 func init() {

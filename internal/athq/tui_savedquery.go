@@ -2,6 +2,7 @@ package athq
 
 import (
 	"fmt"
+	"github.com/yteraoka/athq/internal/core"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ type msgTUIQuerySaved struct {
 }
 
 type msgTUISavedQueries struct {
-	queries []savedQuery
+	queries []core.SavedQuery
 	err     error
 }
 
@@ -82,7 +83,7 @@ func (m tuiModel) startOpenQuery() (tea.Model, tea.Cmd) {
 	return m, loadSavedQueriesCmd()
 }
 
-func (m tuiModel) showSavedQueries(queries []savedQuery) tuiModel {
+func (m tuiModel) showSavedQueries(queries []core.SavedQuery) tuiModel {
 	if len(queries) == 0 {
 		m.status = "no saved queries yet (^w saves the one in the editor)"
 		m.statusErr = false
@@ -147,20 +148,20 @@ func (m tuiModel) openSavedQuery() (tea.Model, tea.Cmd) {
 	return m, m.editor.Focus()
 }
 
-func (m tuiModel) currentSavedQuery() (savedQuery, bool) {
+func (m tuiModel) currentSavedQuery() (core.SavedQuery, bool) {
 	if m.savedCursor < 0 || m.savedCursor >= len(m.savedQueries) {
-		return savedQuery{}, false
+		return core.SavedQuery{}, false
 	}
 	return m.savedQueries[m.savedCursor], true
 }
 
 func saveQueryCmd(name, description, query string) tea.Cmd {
 	return func() tea.Msg {
-		path, err := savedQueriesPath()
+		path, err := core.SavedQueriesPath()
 		if err != nil {
 			return msgTUIQuerySaved{name: name, err: err}
 		}
-		replaced, err := putSavedQuery(path, savedQuery{
+		replaced, err := core.PutSavedQuery(path, core.SavedQuery{
 			Name:        name,
 			Description: description,
 			SavedAt:     time.Now(),
@@ -172,11 +173,11 @@ func saveQueryCmd(name, description, query string) tea.Cmd {
 
 func loadSavedQueriesCmd() tea.Cmd {
 	return func() tea.Msg {
-		path, err := savedQueriesPath()
+		path, err := core.SavedQueriesPath()
 		if err != nil {
 			return msgTUISavedQueries{err: err}
 		}
-		queries, err := readSavedQueries(path)
+		queries, err := core.ReadSavedQueries(path)
 		return msgTUISavedQueries{queries: queries, err: err}
 	}
 }
