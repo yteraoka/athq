@@ -1,0 +1,16 @@
+# Read by `go tool fyne package`, which bundles the desktop application; the
+# release workflow passes the version and build number on the command line.
+Website = "https://github.com/yteraoka/athq"
+
+[Details]
+  Icon = "Icon.png"
+  Name = "athq"
+  ID = "io.github.yteraoka.athq"
+  Version = "0.0.0"
+  Build = 1
+
+[LinuxAndBSD]
+  GenericName = "Amazon Athena client"
+  Comment = "Query Amazon Athena and look at the result"
+  Categories = ["Development", "Database"]
+  Keywords = ["athena", "aws", "sql", "query"]

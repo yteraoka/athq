@@ -295,12 +295,37 @@ athq tbl desc mydb.events
 athq tbl desc events --metadata   # catalog metadata, no query is run
 ```
 
-## Desktop application (preview)
+## Desktop application
 
 `athq-gui` is the same browser as a desktop window, built with
 [Fyne](https://fyne.io): the catalog and the columns of the selected table on
-the left, the query editor and the result on the right. It is not released
-yet; build it from a checkout:
+the left, the query editor and the result on the right.
+
+Every release carries it for macOS (one application for Apple silicon and
+Intel), Windows and Linux, in `athq-gui_*` files next to the command line
+tool's, with their checksums in `athq-gui_checksums.txt`. It is **not signed
+or notarized**.
+
+- **macOS**: with Homebrew,
+
+  ```sh
+  brew tap yteraoka/cask
+  brew trust yteraoka/cask
+  brew install --cask athq-gui
+  ```
+
+  which also removes the quarantine attribute, so Gatekeeper lets it open.
+  From the zip instead, move `athq.app` to `/Applications` and run
+  `xattr -dr com.apple.quarantine /Applications/athq.app` once.
+- **Windows**: unzip `athq-gui.exe` anywhere and run it. SmartScreen warns
+  about an unknown publisher the first time: **More info › Run anyway**.
+- **Linux** (x86_64 and arm64, glibc 2.34 or later): unpack the tar.xz, then
+  `make user-install` in it puts `athq-gui` in `~/.local/bin` and adds it to
+  the desktop's application menu; `sudo make install` installs it in
+  `/usr/local` for everyone. It needs the OpenGL and X11 or Wayland libraries
+  a desktop already has.
+
+To build it from a checkout:
 
 ```sh
 go build -o athq-gui ./cmd/athq-gui
@@ -316,6 +341,9 @@ sudo apt-get install gcc pkg-config libgl1-mesa-dev xorg-dev libxkbcommon-dev li
 On macOS the Xcode command line tools are enough, and on Windows a gcc such as
 MSYS2's MinGW-w64. `go test ./...` builds it too, so the same is needed to run
 the tests.
+
+`scripts/package-gui.sh` makes the release files for the platform it runs on
+in `dist/`, with the `fyne` tool pinned in `go.mod`.
 
 It reads the same environment variables as `athq` and accepts `--profile`,
 `--region`, `--workgroup`, `--database`, `--output-location`, `--catalog`,

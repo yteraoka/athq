@@ -2,10 +2,12 @@
 package main
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
 	"github.com/spf13/pflag"
 	"github.com/yteraoka/athq/internal/core"
@@ -21,6 +23,12 @@ var (
 // appID identifies the application to the desktop: where its preferences are
 // kept, and how macOS and Linux desktops tell its windows apart.
 const appID = "io.github.yteraoka.athq"
+
+// icon is set on the window by hand so that a plain `go build` shows it too;
+// `fyne package` also puts it in the application bundle.
+//
+//go:embed Icon.png
+var icon []byte
 
 func main() {
 	var (
@@ -65,6 +73,7 @@ func main() {
 	}
 
 	a := app.NewWithID(appID)
+	a.SetIcon(fyne.NewStaticResource("Icon.png", icon))
 
 	initialSQL := ""
 	if file != "" {

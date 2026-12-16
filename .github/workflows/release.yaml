@@ -56,3 +56,101 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+
+  # The desktop application needs cgo and each platform's own toolchain, so
+  # it is packaged on a runner of every platform rather than by GoReleaser,
+  # and its files are added to the release GoReleaser made.
+  gui:
+    name: athq-gui (${{ matrix.name }})
+    needs: goreleaser
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            runs-on: macos-latest
+          - name: Windows
+            runs-on: windows-latest
+          # The oldest Ubuntu the runners offer, so the binary needs the
+          # oldest glibc.
+          - name: Linux amd64
+            runs-on: ubuntu-22.04
+          - name: Linux arm64
+            runs-on: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Install the libraries Fyne links against
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+
+      - name: Extract Go version
+        id: go-version
+        run: echo "version=$(grep 'go = ' mise.toml | cut -d '"' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: ${{ steps.go-version.outputs.version }}
+          cache: true
+
+      - name: Package
+        run: |
+          version=0.0.0-snapshot
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="$GITHUB_REF_NAME"
+          fi
+          scripts/package-gui.sh "$version"
+
+      - name: Add to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/athq-gui_* --clobber
+
+  gui-publish:
+    name: athq-gui checksums and Homebrew cask
+    needs: gui
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Add the checksums to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir assets
+          # Two underscores leave out the checksum file itself on a rerun.
+          gh release download "$GITHUB_REF_NAME" --dir assets --pattern 'athq-gui_*_*'
+          (cd assets && sha256sum athq-gui_* > athq-gui_checksums.txt)
+          gh release upload "$GITHUB_REF_NAME" assets/athq-gui_checksums.txt --clobber
+
+      - name: Generate Token
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.HOMEBREW_APP_ID }}
+          private-key: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            homebrew-cask
+
+      - name: Update the Homebrew cask
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          scripts/update-gui-cask.sh "$version" "assets/athq-gui_${version}_darwin_universal.zip"
