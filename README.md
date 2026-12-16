@@ -295,6 +295,40 @@ athq tbl desc mydb.events
 athq tbl desc events --metadata   # catalog metadata, no query is run
 ```
 
+## Desktop application (preview)
+
+`athq-gui` is the same browser as a desktop window, built with
+[Fyne](https://fyne.io): the catalog and the columns of the selected table on
+the left, the query editor and the result on the right. It is not released
+yet; build it from a checkout:
+
+```sh
+go build -o athq-gui ./cmd/athq-gui
+```
+
+Unlike `athq`, it needs cgo and the system's OpenGL headers. On Debian and
+Ubuntu:
+
+```sh
+sudo apt-get install gcc pkg-config libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+```
+
+On macOS the Xcode command line tools are enough, and on Windows a gcc such as
+MSYS2's MinGW-w64. `go test ./...` builds it too, so the same is needed to run
+the tests.
+
+It reads the same environment variables as `athq` and accepts `--profile`,
+`--region`, `--workgroup`, `--database`, `--output-location`, `--catalog`,
+`--file` and `--max-rows`.
+
+| Key | Action |
+| --- | --- |
+| `ctrl+enter` (`cmd+enter` on macOS) | run the query, or only the selected text |
+| `ctrl+r` (`cmd+r`) | reload the catalog |
+
+Clicking a column inserts its name at the cursor; **Insert** inserts the
+selected table as `database.table`.
+
 ## License
 
 MIT

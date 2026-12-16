@@ -51,6 +51,21 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 // Config is the resolved configuration the Service runs with.
 func (s *Service) Config() Config { return s.cfg }
 
+// WithConfig returns a Service that shares this one's AWS clients but runs
+// with cfg, resolved like New does: switching the work group or the database
+// needs no new connection. Region and Profile are taken from this Service,
+// since they are fixed by the clients; changing either needs New.
+func (s *Service) WithConfig(cfg Config) *Service {
+	cfg.Region, cfg.Profile = s.cfg.Region, s.cfg.Profile
+	return &Service{
+		cfg:       cfg.Resolve(),
+		athena:    s.athena,
+		s3:        s.s3,
+		region:    s.region,
+		OnWarning: s.OnWarning,
+	}
+}
+
 // Region is the AWS region the clients talk to.
 func (s *Service) Region() string { return s.region }
 
