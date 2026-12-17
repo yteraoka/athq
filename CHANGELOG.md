@@ -1,5 +1,12 @@
 # Changelog
 
+## [v1.4.0](https://github.com/yteraoka/athq/compare/v1.3.4...v1.4.0) - 2026-12-17
+
+- Update aws-sdk-go-v2 monorepo by @renovate[bot] in https://github.com/yteraoka/athq/pull/137
+- Update aws-sdk-go-v2 monorepo by @renovate[bot] in https://github.com/yteraoka/athq/pull/139
+- Update module charm.land/bubbletea/v2 to v2.4.1 by @renovate[bot] in https://github.com/yteraoka/athq/pull/140
+- Add athq-gui, a desktop application built with Fyne by @yteraoka in https://github.com/yteraoka/athq/pull/141
+
 ## [v1.3.4](https://github.com/yteraoka/athq/compare/v1.3.3...v1.3.4) - 2026-12-13
 
 - Update aws-sdk-go-v2 monorepo by @renovate[bot] in https://github.com/yteraoka/athq/pull/100
