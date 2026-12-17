@@ -30,3 +30,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Release and packaging output (goreleaser, scripts/package-gui.sh)
+dist/
+cmd/athq-gui/athq-gui
+cmd/athq-gui/athq.app/
+cmd/athq-gui/fyne_metadata_init.go

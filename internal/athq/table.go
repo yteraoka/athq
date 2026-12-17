@@ -3,16 +3,15 @@ package athq
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/aws/aws-sdk-go-v2/service/athena/types"
 	"github.com/spf13/cobra"
+	"github.com/yteraoka/athq/internal/core"
 )
 
 var tableCmd = &cobra.Command{
@@ -39,23 +38,23 @@ wildcard is looked for anywhere in the name.`,
 		ctx, stop := signalContext()
 		defer stop()
 
-		c, err := newClients(ctx)
+		svc, err := newService(ctx)
 		if err != nil {
 			return err
 		}
 
 		expression := ""
 		if len(args) == 1 {
-			expression = tablePattern(args[0])
+			expression = core.TablePattern(args[0])
 		}
-		tables, err := listTables(ctx, c, db, expression)
+		tables, err := svc.ListTables(ctx, db, expression)
 		if err != nil {
 			return err
 		}
 
 		rows := make([][]string, 0, len(tables))
 		for _, t := range tables {
-			created := formatTimestamp(t.CreateTime)
+			created := core.FormatTimestamp(t.CreateTime)
 			rows = append(rows, []string{
 				aws.ToString(t.Name),
 				aws.ToString(t.TableType),
@@ -64,7 +63,7 @@ wildcard is looked for anywhere in the name.`,
 				created,
 			})
 		}
-		return renderTable(cmd.OutOrStdout(),
+		return core.RenderTable(cmd.OutOrStdout(),
 			[]string{"NAME", "TYPE", "COLUMNS", "PARTITIONS", "CREATED"},
 			rows,
 			[]bool{false, false, true, true, false},
@@ -95,105 +94,50 @@ query.`,
 		ctx, stop := signalContext()
 		defer stop()
 
-		c, err := newClients(ctx)
+		svc, err := newService(ctx)
 		if err != nil {
 			return err
 		}
 
 		if tableDescOpts.metadata {
-			return describeTableMetadata(ctx, c, cmd, db, table)
+			return describeTableMetadata(ctx, svc, cmd.OutOrStdout(), db, table)
 		}
 
-		sql := fmt.Sprintf("SHOW CREATE TABLE %s.%s", quoteIdentifier(db), quoteIdentifier(table))
-		qe, err := runStatement(ctx, c, sql, newDiscardProgress())
+		sql := fmt.Sprintf("SHOW CREATE TABLE %s.%s", core.QuoteIdentifier(db), core.QuoteIdentifier(table))
+		qe, err := svc.RunStatement(ctx, sql, nil)
 		if err != nil {
 			return err
 		}
-		rt, err := fetchResults(ctx, c.athena, aws.ToString(qe.QueryExecutionId), qe.StatementType, 0)
+		rt, err := svc.FetchResult(ctx, qe, 0)
 		if err != nil {
 			return err
 		}
-		return writeRaw(cmd.OutOrStdout(), rt)
+		return core.WriteResult(cmd.OutOrStdout(), rt, core.FormatRaw, 0)
 	},
 }
 
-// tablePattern prepares the filter for ListTableMetadata, which matches the
-// whole table name with * as the wildcard. A pattern without a wildcard would
-// therefore find nothing unless it happened to be the entire name, so it is
-// taken as a substring instead.
-func tablePattern(s string) string {
-	if s == "" || strings.Contains(s, "*") {
-		return s
-	}
-	return "*" + s + "*"
-}
-
-// formatTimestamp renders a catalog timestamp, treating the Unix epoch as
-// "never": Glue reports it that way for a table that has not been accessed.
-func formatTimestamp(t *time.Time) string {
-	if t == nil || t.Unix() <= 0 {
-		return ""
-	}
-	return t.Local().Format("2006-01-02 15:04:05")
-}
-
-// listTables reads the table metadata of a database from the catalog. The
-// result carries the columns and partition keys as well, so one call is enough
-// to describe every table in the database.
-func listTables(ctx context.Context, c *clients, db, expression string) ([]types.TableMetadata, error) {
-	in := &athena.ListTableMetadataInput{
-		CatalogName:  aws.String(catalog()),
-		DatabaseName: aws.String(db),
-		WorkGroup:    aws.String(workGroup()),
-	}
-	if expression != "" {
-		in.Expression = aws.String(expression)
-	}
-
-	pager := athena.NewListTableMetadataPaginator(c.athena, in)
-	var tables []types.TableMetadata
-	for pager.HasMorePages() {
-		page, err := pager.NextPage(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to list tables in %s: %w", db, err)
-		}
-		tables = append(tables, page.TableMetadataList...)
-	}
-	return tables, nil
-}
-
-func describeTableMetadata(ctx context.Context, c *clients, cmd *cobra.Command, db, table string) error {
-	out, err := c.athena.GetTableMetadata(ctx, &athena.GetTableMetadataInput{
-		CatalogName:  aws.String(catalog()),
-		DatabaseName: aws.String(db),
-		TableName:    aws.String(table),
-		WorkGroup:    aws.String(workGroup()),
-	})
+func describeTableMetadata(ctx context.Context, svc *core.Service, w io.Writer, db, table string) error {
+	t, err := svc.GetTableMetadata(ctx, db, table)
 	if err != nil {
-		return fmt.Errorf("failed to get the metadata of %s.%s: %w", db, table, err)
-	}
-	t := out.TableMetadata
-	if t == nil {
-		return fmt.Errorf("table %s.%s not found", db, table)
+		return err
 	}
 
-	w := cmd.OutOrStdout()
 	printField(w, "Name", aws.ToString(t.Name))
 	printField(w, "Database", db)
 	printField(w, "TableType", aws.ToString(t.TableType))
-	printField(w, "CreateTime", formatTimestamp(t.CreateTime))
-	printField(w, "LastAccessTime", formatTimestamp(t.LastAccessTime))
+	printField(w, "CreateTime", core.FormatTimestamp(t.CreateTime))
+	printField(w, "LastAccessTime", core.FormatTimestamp(t.LastAccessTime))
 
 	width := terminalWidth(os.Stdout)
 	if len(t.Columns) > 0 {
 		_, _ = fmt.Fprintln(w, "\nColumns:")
-		if err := renderTable(w, []string{"NAME", "TYPE", "COMMENT"}, columnRows(t.Columns), nil, width); err != nil {
+		if err := core.RenderTable(w, []string{"NAME", "TYPE", "COMMENT"}, columnRows(t.Columns), nil, width); err != nil {
 			return err
 		}
 	}
 	if len(t.PartitionKeys) > 0 {
 		_, _ = fmt.Fprintln(w, "\nPartition keys:")
-		if err := renderTable(w, []string{"NAME", "TYPE", "COMMENT"}, columnRows(t.PartitionKeys), nil, width); err != nil {
+		if err := core.RenderTable(w, []string{"NAME", "TYPE", "COMMENT"}, columnRows(t.PartitionKeys), nil, width); err != nil {
 			return err
 		}
 	}
@@ -208,7 +152,7 @@ func describeTableMetadata(ctx context.Context, c *clients, cmd *cobra.Command, 
 		for _, k := range keys {
 			rows = append(rows, []string{k, t.Parameters[k]})
 		}
-		if err := renderTable(w, []string{"KEY", "VALUE"}, rows, nil, width); err != nil {
+		if err := core.RenderTable(w, []string{"KEY", "VALUE"}, rows, nil, width); err != nil {
 			return err
 		}
 	}
@@ -242,17 +186,6 @@ func splitTableName(arg string) (db, table string, err error) {
 		return "", "", err
 	}
 	return db, arg, nil
-}
-
-var plainIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// quoteIdentifier leaves ordinary names alone and double quotes anything else,
-// which is how Athena's SQL accepts unusual identifiers.
-func quoteIdentifier(s string) string {
-	if plainIdentifier.MatchString(s) {
-		return s
-	}
-	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 }
 
 func init() {

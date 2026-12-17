@@ -7,18 +7,10 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/yteraoka/athq/internal/core"
 )
 
-const (
-	defaultWorkGroup = "primary"
-	defaultCatalog   = "AwsDataCatalog"
-
-	envWorkGroup      = "ATHQ_WORK_GROUP"
-	envDatabase       = "ATHQ_DATABASE"
-	envOutputLocation = "ATHQ_OUTPUT_LOCATION"
-	envCatalog        = "ATHQ_CATALOG"
-	envVim            = "ATHQ_VIM"
-)
+const envVim = "ATHQ_VIM"
 
 var (
 	version = "dev"
@@ -26,8 +18,8 @@ var (
 	date    = "unknown"
 )
 
-// globalOptions holds the values given by the persistent flags. Every accessor
-// below falls back to an environment variable and then to a default, so the
+// globalOptions holds the values given by the persistent flags. coreConfig
+// falls back to an environment variable and then to a default for each, so the
 // precedence is always flag > env > default.
 type globalOptions struct {
 	workGroup      string
@@ -70,7 +62,7 @@ func runRoot(_ *cobra.Command, _ []string) error {
 	ctx, stop := signalContext()
 	defer stop()
 
-	c, err := newClients(ctx)
+	svc, err := newService(ctx)
 	if err != nil {
 		return err
 	}
@@ -79,7 +71,7 @@ func runRoot(_ *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	return runTUI(ctx, c, initial, defaultMaxRows)
+	return runTUI(ctx, svc, initial, defaultMaxRows)
 }
 
 // SetVersionInfo records the build information injected by the linker.
@@ -101,10 +93,10 @@ func Execute() {
 
 func init() {
 	pf := rootCmd.PersistentFlags()
-	pf.StringVar(&opts.workGroup, "workgroup", "", "Athena work group (alias --wg, env "+envWorkGroup+", default "+defaultWorkGroup+")")
-	pf.StringVar(&opts.database, "database", "", "default database (alias --db, env "+envDatabase+")")
-	pf.StringVar(&opts.outputLocation, "output-location", "", "s3:// location for query results (env "+envOutputLocation+", default: the work group setting)")
-	pf.StringVar(&opts.catalog, "catalog", "", "data catalog name (env "+envCatalog+", default "+defaultCatalog+")")
+	pf.StringVar(&opts.workGroup, "workgroup", "", "Athena work group (alias --wg, env "+core.EnvWorkGroup+", default "+core.DefaultWorkGroup+")")
+	pf.StringVar(&opts.database, "database", "", "default database (alias --db, env "+core.EnvDatabase+")")
+	pf.StringVar(&opts.outputLocation, "output-location", "", "s3:// location for query results (env "+core.EnvOutputLocation+", default: the work group setting)")
+	pf.StringVar(&opts.catalog, "catalog", "", "data catalog name (env "+core.EnvCatalog+", default "+core.DefaultCatalog+")")
 	pf.StringVar(&opts.region, "region", "", "AWS region (default: the usual AWS resolution)")
 	pf.StringVar(&opts.profile, "profile", "", "AWS shared config profile")
 	pf.BoolVar(&opts.vim, "vim", false, "vi style modal editing in the interactive query editor (env "+envVim+")")
@@ -140,27 +132,29 @@ func normalizeFlagName(_ *pflag.FlagSet, name string) pflag.NormalizedName {
 	return pflag.NormalizedName(name)
 }
 
-func resolveOption(flagValue, envKey, fallback string) string {
-	if flagValue != "" {
-		return flagValue
-	}
-	if v := os.Getenv(envKey); v != "" {
-		return v
-	}
-	return fallback
+// coreConfig is the configuration the flags, the environment and the defaults
+// add up to.
+func coreConfig() core.Config {
+	return core.Config{
+		WorkGroup:      opts.workGroup,
+		Database:       opts.database,
+		OutputLocation: opts.outputLocation,
+		Catalog:        opts.catalog,
+		Region:         opts.region,
+		Profile:        opts.profile,
+	}.Resolve()
 }
 
-func workGroup() string      { return resolveOption(opts.workGroup, envWorkGroup, defaultWorkGroup) }
-func database() string       { return resolveOption(opts.database, envDatabase, "") }
-func outputLocation() string { return resolveOption(opts.outputLocation, envOutputLocation, "") }
-func catalog() string        { return resolveOption(opts.catalog, envCatalog, defaultCatalog) }
+func workGroup() string      { return coreConfig().WorkGroup }
+func database() string       { return coreConfig().Database }
+func outputLocation() string { return coreConfig().OutputLocation }
 
 // requireDatabase returns the configured database or an error explaining how to
 // set one.
 func requireDatabase() (string, error) {
 	db := database()
 	if db == "" {
-		return "", fmt.Errorf("no database given: use --database (--db) or set %s", envDatabase)
+		return "", fmt.Errorf("no database given: use --database (--db) or set %s", core.EnvDatabase)
 	}
 	return db, nil
 }
@@ -168,7 +162,7 @@ func requireDatabase() (string, error) {
 // vimEnabled says whether the interactive editor is modal. Vi style keys are
 // opt-in, now that ctrl+l can hand anything bigger to $EDITOR; the plain text
 // area is what a fresh install gets. It follows the same flag > env > default
-// order as the options above, which resolveOption cannot do for a boolean:
+// order as the options above, which core.Config cannot do for a boolean:
 // whichever value matches the flag's default also looks like the flag being
 // left untouched, and only the flag's own Changed tells one from the other.
 func vimEnabled() bool {

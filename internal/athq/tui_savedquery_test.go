@@ -1,6 +1,7 @@
 package athq
 
 import (
+	"github.com/yteraoka/athq/internal/core"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func typeText(t *testing.T, m tuiModel, s string) tuiModel {
 func savedQueriesTUI(t *testing.T) (tuiModel, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "queries.jsonl")
-	t.Setenv(envSavedQueriesFile, path)
+	t.Setenv(core.EnvSavedQueriesFile, path)
 	return loadedTUI(t), path
 }
 
@@ -63,7 +64,7 @@ func TestSaveQueryAsksForANameAndADescription(t *testing.T) {
 		t.Fatalf("got error %v, want none", msg.err)
 	}
 
-	queries, err := readSavedQueries(path)
+	queries, err := core.ReadSavedQueries(path)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -147,7 +148,7 @@ func TestSaveQueryIsCancelledByEscape(t *testing.T) {
 	if m.mode != modeNormal {
 		t.Errorf("mode: got = %v, want the prompt closed", m.mode)
 	}
-	queries, err := readSavedQueries(path)
+	queries, err := core.ReadSavedQueries(path)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -285,20 +286,20 @@ func TestOpenQuerySaysWhenThereIsNothingStored(t *testing.T) {
 func seedSavedQueries(t *testing.T, path string) {
 	t.Helper()
 	at := time.Date(2024, 3, 4, 5, 6, 7, 0, time.Local)
-	entries := []savedQuery{
+	entries := []core.SavedQuery{
 		{Name: "users", Description: "everyone", SavedAt: at, Query: "SELECT * FROM users"},
 		{Name: "events", Description: "what happened", SavedAt: at, Query: "SELECT * FROM events"},
 	}
 	for _, e := range entries {
-		if _, err := putSavedQuery(path, e); err != nil {
+		if _, err := core.PutSavedQuery(path, e); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func mustReadSavedQueries(t *testing.T, path string) []savedQuery {
+func mustReadSavedQueries(t *testing.T, path string) []core.SavedQuery {
 	t.Helper()
-	queries, err := readSavedQueries(path)
+	queries, err := core.ReadSavedQueries(path)
 	if err != nil {
 		t.Fatal(err)
 	}

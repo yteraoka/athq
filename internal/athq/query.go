@@ -6,16 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
-	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/aws/aws-sdk-go-v2/service/athena/types"
 	"github.com/spf13/cobra"
+	"github.com/yteraoka/athq/internal/core"
 )
-
-var errCanceled = errors.New("interrupted")
 
 // defaultMaxRows is how many result rows are shown when --max-rows is not
 // given, both on stdout and in the TUI result pane.
@@ -79,7 +74,7 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	ctx, stop := signalContext()
 	defer stop()
 
-	c, err := newClients(ctx)
+	svc, err := newService(ctx)
 	if err != nil {
 		return err
 	}
@@ -92,20 +87,20 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		return runTUI(ctx, c, initial, queryOpts.maxRows)
+		return runTUI(ctx, svc, initial, queryOpts.maxRows)
 	}
 
 	executionID := queryOpts.id
 	if queryOpts.last {
-		path, err := historyPath()
+		path, err := core.HistoryPath()
 		if err != nil {
 			return err
 		}
-		entries, err := readHistory(path, 0)
+		entries, err := core.ReadHistory(path, 0)
 		if err != nil {
 			return err
 		}
-		e, ok := lastSucceeded(entries)
+		e, ok := core.LastSucceeded(entries)
 		if !ok {
 			return errors.New("no successful query in the history")
 		}
@@ -117,12 +112,12 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 || queryOpts.file != "" || queryOpts.editor {
 			return errors.New("--id and --last take no query")
 		}
-		qe, err = getQueryExecution(ctx, c, executionID)
+		qe, err = svc.GetQueryExecution(ctx, executionID)
 		if err != nil {
 			return err
 		}
 		if qe.Status == nil || qe.Status.State != types.QueryExecutionStateSucceeded {
-			return queryFailure(qe)
+			return core.QueryFailure(qe)
 		}
 		if !queryOpts.quiet {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "athq: result of execution %s\n", executionID)
@@ -132,234 +127,64 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		qe, err = runStatement(ctx, c, sql, newStderrProgress())
+		qe, err = runWithProgress(ctx, svc, sql)
 		if err != nil {
 			return err
 		}
 		if !queryOpts.quiet {
-			printStats(cmd.ErrOrStderr(), qe)
+			printStats(cmd.ErrOrStderr(), svc.QueryStats(qe))
 		}
 	}
 
-	return emitResults(ctx, c, cmd.ErrOrStderr(), qe, queryOpts.output, format, queryOpts.maxRows)
+	return emitResults(ctx, svc, cmd.ErrOrStderr(), qe, queryOpts.output, format, queryOpts.maxRows)
 }
 
 // resolveOutputFormat picks the format from --format, then from the extension
 // of the destination, and finally falls back to the stdout table.
-func resolveOutputFormat(dest, formatFlag string) (outputFormat, error) {
+func resolveOutputFormat(dest, formatFlag string) (core.OutputFormat, error) {
 	switch {
 	case formatFlag != "":
-		return parseFormat(formatFlag)
+		return core.ParseFormat(formatFlag)
 	case dest != "":
-		return formatFromPath(dest), nil
+		return core.FormatFromPath(dest), nil
 	default:
-		return formatTable, nil
+		return core.FormatTable, nil
 	}
 }
 
-// runStatement starts a query, waits for it to finish and records it in the
-// history. Progress is drawn through p, so a caller that owns the screen (the
-// TUI) can pass a silent one.
-func runStatement(ctx context.Context, c *clients, sql string, p *progress) (*types.QueryExecution, error) {
-	in := &athena.StartQueryExecutionInput{
-		QueryString: aws.String(sql),
-		WorkGroup:   aws.String(workGroup()),
-	}
-	if db := database(); db != "" {
-		in.QueryExecutionContext = &types.QueryExecutionContext{
-			Database: aws.String(db),
-			Catalog:  aws.String(catalog()),
-		}
-	}
-	// Without an explicit location the work group setting is used.
-	if loc := outputLocation(); loc != "" {
-		in.ResultConfiguration = &types.ResultConfiguration{OutputLocation: aws.String(loc)}
-	}
-
-	out, err := c.athena.StartQueryExecution(ctx, in)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start the query: %w", err)
-	}
-	id := aws.ToString(out.QueryExecutionId)
-
-	qe, waitErr := waitForQuery(ctx, c, id, p)
-
-	entry := historyEntry{
-		Time:             time.Now(),
-		QueryExecutionID: id,
-		WorkGroup:        workGroup(),
-		Database:         database(),
-		State:            "UNKNOWN",
-		Query:            sql,
-	}
-	if errors.Is(waitErr, errCanceled) {
-		entry.State = string(types.QueryExecutionStateCancelled)
-	}
-	if qe != nil {
-		if qe.Status != nil {
-			entry.State = string(qe.Status.State)
-		}
-		if qe.Statistics != nil {
-			entry.DataScannedInBytes = aws.ToInt64(qe.Statistics.DataScannedInBytes)
-		}
-	}
-	recordHistory(entry)
-
-	if waitErr != nil {
-		return qe, waitErr
-	}
-	return qe, nil
-}
-
-func getQueryExecution(ctx context.Context, c *clients, id string) (*types.QueryExecution, error) {
-	out, err := c.athena.GetQueryExecution(ctx, &athena.GetQueryExecutionInput{
-		QueryExecutionId: aws.String(id),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to get the query execution %s: %w", id, err)
-	}
-	if out.QueryExecution == nil {
-		return nil, fmt.Errorf("query execution %s not found", id)
-	}
-	return out.QueryExecution, nil
-}
-
-// waitForQuery polls until the query settles, showing a status line while it
-// runs. An interrupt stops the query on the Athena side too.
-func waitForQuery(ctx context.Context, c *clients, id string, p *progress) (*types.QueryExecution, error) {
-	const maxDelay = 2 * time.Second
-
-	defer p.clear()
-
-	start := time.Now()
-	delay := 200 * time.Millisecond
-	for {
-		qe, err := getQueryExecution(ctx, c, id)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, stopQuery(c, id)
-			}
-			return nil, err
-		}
-		state := types.QueryExecutionStateQueued
-		if qe.Status != nil {
-			state = qe.Status.State
-		}
-		switch state {
-		case types.QueryExecutionStateSucceeded:
-			p.clear()
-			return qe, nil
-		case types.QueryExecutionStateFailed, types.QueryExecutionStateCancelled:
-			p.clear()
-			return qe, queryFailure(qe)
-		}
-
-		p.update(string(state), time.Since(start))
-		select {
-		case <-ctx.Done():
-			p.clear()
-			return nil, stopQuery(c, id)
-		case <-time.After(delay):
-		}
-		if delay < maxDelay {
-			delay *= 2
-			if delay > maxDelay {
-				delay = maxDelay
-			}
-		}
-	}
-}
-
-// stopQuery cancels the execution on the Athena side. It runs on a fresh
-// context because the original one is already canceled.
-func stopQuery(c *clients, id string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if _, err := c.athena.StopQueryExecution(ctx, &athena.StopQueryExecutionInput{
-		QueryExecutionId: aws.String(id),
-	}); err != nil {
-		return fmt.Errorf("%w: failed to stop the query %s: %w", errCanceled, id, err)
-	}
-	return fmt.Errorf("%w: stopped the query %s", errCanceled, id)
-}
-
-func queryFailure(qe *types.QueryExecution) error {
-	if qe == nil || qe.Status == nil {
-		return errors.New("the query did not succeed")
-	}
-	state := strings.ToLower(string(qe.Status.State))
-	reason := aws.ToString(qe.Status.StateChangeReason)
-	if reason == "" && qe.Status.AthenaError != nil {
-		reason = aws.ToString(qe.Status.AthenaError.ErrorMessage)
-	}
-	if reason == "" {
-		return fmt.Errorf("the query %s", state)
-	}
-	return fmt.Errorf("the query %s: %s", state, reason)
-}
-
-func printStats(w io.Writer, qe *types.QueryExecution) {
-	if qe == nil {
-		return
-	}
-	var scanned, millis int64
-	if qe.Statistics != nil {
-		scanned = aws.ToInt64(qe.Statistics.DataScannedInBytes)
-		millis = aws.ToInt64(qe.Statistics.TotalExecutionTimeInMillis)
-	}
-	state := ""
-	if qe.Status != nil {
-		state = string(qe.Status.State)
-	}
+func printStats(w io.Writer, st core.Stats) {
 	_, _ = fmt.Fprintf(w, "athq: %s in %s, scanned %s (~$%.4f), execution id %s\n",
-		state,
-		formatDuration(time.Duration(millis)*time.Millisecond),
-		humanBytes(scanned),
-		estimateCost(scanned, pricePerTB()),
-		aws.ToString(qe.QueryExecutionId),
+		st.State,
+		core.FormatDuration(st.Elapsed),
+		core.HumanBytes(st.ScannedBytes),
+		st.EstimatedCost,
+		st.ExecutionID,
 	)
 }
 
-func resultLocation(qe *types.QueryExecution) string {
-	if qe == nil || qe.ResultConfiguration == nil {
-		return ""
-	}
-	return aws.ToString(qe.ResultConfiguration.OutputLocation)
+// runWithProgress runs sql while drawing its state on stderr.
+func runWithProgress(ctx context.Context, svc *core.Service, sql string) (*types.QueryExecution, error) {
+	p := newStderrProgress()
+	defer p.clear()
+	return svc.RunStatement(ctx, sql, p.update)
 }
 
-// emitResults writes the query result in the requested format.
-func emitResults(ctx context.Context, c *clients, notices io.Writer, qe *types.QueryExecution, dest string, format outputFormat, maxRows int) error {
-	// Athena already wrote a CSV to S3, so hand that file over untouched
-	// instead of paging through the API.
-	if format == formatCSV || format == formatRaw {
-		if loc := resultLocation(qe); loc != "" {
-			return withOutput(dest, func(w io.Writer) error {
-				_, err := copyS3Object(ctx, c, loc, w)
-				return err
-			})
-		}
+// emitResults writes the query result to dest, or to stdout when dest is
+// empty, in the requested format.
+func emitResults(ctx context.Context, svc *core.Service, notices io.Writer, qe *types.QueryExecution, dest string, format core.OutputFormat, maxRows int) error {
+	limit, width := 0, 0
+	if format == core.FormatTable && dest == "" {
+		limit, width = maxRows, terminalWidth(os.Stdout)
 	}
-
-	limit := 0
-	if format == formatTable && dest == "" {
-		limit = maxRows
-	}
-	rt, err := fetchResults(ctx, c.athena, aws.ToString(qe.QueryExecutionId), qe.StatementType, limit)
-	if err != nil {
-		return err
-	}
-
-	width := 0
-	if format == formatTable && dest == "" {
-		width = terminalWidth(os.Stdout)
-	}
+	var truncated bool
 	if err := withOutput(dest, func(w io.Writer) error {
-		return writeResult(w, rt, format, width)
+		var err error
+		truncated, err = svc.WriteResult(ctx, qe, w, format, limit, width)
+		return err
 	}); err != nil {
 		return err
 	}
-	if rt.truncated {
+	if truncated {
 		_, _ = fmt.Fprintf(notices, "athq: showing the first %d rows (--max-rows 0 for all)\n", limit)
 	}
 	return nil
@@ -370,16 +195,5 @@ func withOutput(dest string, fn func(io.Writer) error) error {
 	if dest == "" {
 		return fn(os.Stdout)
 	}
-	f, err := createFile(dest)
-	if err != nil {
-		return err
-	}
-	if err := fn(f); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("failed to write %s: %w", dest, err)
-	}
-	return nil
+	return core.WithFile(dest, fn)
 }

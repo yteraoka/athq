@@ -1,4 +1,4 @@
-package athq
+package core
 
 import (
 	"os"
@@ -12,7 +12,7 @@ func TestPutAndReadSavedQueries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "queries.jsonl")
 
 	for _, name := range []string{"users", "events"} {
-		replaced, err := putSavedQuery(path, savedQuery{Name: name, Description: "about " + name, Query: "SELECT 1"})
+		replaced, err := PutSavedQuery(path, SavedQuery{Name: name, Description: "about " + name, Query: "SELECT 1"})
 		if err != nil {
 			t.Fatalf("got error %v, want none", err)
 		}
@@ -21,7 +21,7 @@ func TestPutAndReadSavedQueries(t *testing.T) {
 		}
 	}
 
-	queries, err := readSavedQueries(path)
+	queries, err := ReadSavedQueries(path)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -42,10 +42,10 @@ func TestPutAndReadSavedQueries(t *testing.T) {
 func TestPutSavedQueryReplacesTheSameName(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queries.jsonl")
 
-	if _, err := putSavedQuery(path, savedQuery{Name: "users", Query: "SELECT 1"}); err != nil {
+	if _, err := PutSavedQuery(path, SavedQuery{Name: "users", Query: "SELECT 1"}); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	replaced, err := putSavedQuery(path, savedQuery{Name: " users ", Description: "now with a description", Query: "SELECT 2"})
+	replaced, err := PutSavedQuery(path, SavedQuery{Name: " users ", Description: "now with a description", Query: "SELECT 2"})
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -53,7 +53,7 @@ func TestPutSavedQueryReplacesTheSameName(t *testing.T) {
 		t.Error("got replaced = false, want the earlier entry replaced")
 	}
 
-	queries, err := readSavedQueries(path)
+	queries, err := ReadSavedQueries(path)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -68,10 +68,10 @@ func TestPutSavedQueryReplacesTheSameName(t *testing.T) {
 func TestPutSavedQueryRefusesEmptyInput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queries.jsonl")
 
-	if _, err := putSavedQuery(path, savedQuery{Name: "  ", Query: "SELECT 1"}); err == nil {
+	if _, err := PutSavedQuery(path, SavedQuery{Name: "  ", Query: "SELECT 1"}); err == nil {
 		t.Error("an empty name: got no error, want one")
 	}
-	if _, err := putSavedQuery(path, savedQuery{Name: "users", Query: " \n"}); err == nil {
+	if _, err := PutSavedQuery(path, SavedQuery{Name: "users", Query: " \n"}); err == nil {
 		t.Error("an empty query: got no error, want one")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -81,7 +81,7 @@ func TestPutSavedQueryRefusesEmptyInput(t *testing.T) {
 
 func TestSavedQueriesAreWrittenUserOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queries.jsonl")
-	if _, err := putSavedQuery(path, savedQuery{Name: "users", Query: "SELECT 1"}); err != nil {
+	if _, err := PutSavedQuery(path, SavedQuery{Name: "users", Query: "SELECT 1"}); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	fi, err := os.Stat(path)
@@ -99,7 +99,7 @@ func TestReadSavedQueriesSkipsDamagedAndNamelessLines(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	queries, err := readSavedQueries(path)
+	queries, err := ReadSavedQueries(path)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -109,7 +109,7 @@ func TestReadSavedQueriesSkipsDamagedAndNamelessLines(t *testing.T) {
 }
 
 func TestReadSavedQueriesOfAMissingFile(t *testing.T) {
-	queries, err := readSavedQueries(filepath.Join(t.TempDir(), "none.jsonl"))
+	queries, err := ReadSavedQueries(filepath.Join(t.TempDir(), "none.jsonl"))
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -119,8 +119,8 @@ func TestReadSavedQueriesOfAMissingFile(t *testing.T) {
 }
 
 func TestSavedQueriesPathHonoursTheEnvironment(t *testing.T) {
-	t.Setenv(envSavedQueriesFile, "/tmp/athq-queries.jsonl")
-	got, err := savedQueriesPath()
+	t.Setenv(EnvSavedQueriesFile, "/tmp/athq-queries.jsonl")
+	got, err := SavedQueriesPath()
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -130,11 +130,11 @@ func TestSavedQueriesPathHonoursTheEnvironment(t *testing.T) {
 }
 
 func TestSavedQueriesLiveUnderTheConfigDirectory(t *testing.T) {
-	t.Setenv(envSavedQueriesFile, "")
+	t.Setenv(EnvSavedQueriesFile, "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", "/home/somebody")
 
-	got, err := savedQueriesPath()
+	got, err := SavedQueriesPath()
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -143,7 +143,7 @@ func TestSavedQueriesLiveUnderTheConfigDirectory(t *testing.T) {
 	}
 
 	t.Setenv("XDG_CONFIG_HOME", "/xdg")
-	got, err = savedQueriesPath()
+	got, err = SavedQueriesPath()
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -155,7 +155,7 @@ func TestSavedQueriesLiveUnderTheConfigDirectory(t *testing.T) {
 func TestWriteJSONLAtomicLeavesNoTemporaryFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "queries.jsonl")
-	if _, err := putSavedQuery(path, savedQuery{Name: "users", Query: "SELECT 1", SavedAt: time.Now()}); err != nil {
+	if _, err := PutSavedQuery(path, SavedQuery{Name: "users", Query: "SELECT 1", SavedAt: time.Now()}); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	names, err := os.ReadDir(dir)

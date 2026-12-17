@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena/types"
+	"github.com/yteraoka/athq/internal/core"
 )
 
 func TestResolveOutputFormatPrefersTheFlag(t *testing.T) {
@@ -14,8 +15,8 @@ func TestResolveOutputFormatPrefersTheFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if got != formatJSON {
-		t.Errorf("got = %v, want %v", got, formatJSON)
+	if got != core.FormatJSON {
+		t.Errorf("got = %v, want %v", got, core.FormatJSON)
 	}
 }
 
@@ -24,8 +25,8 @@ func TestResolveOutputFormatFollowsTheExtension(t *testing.T) {
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if got != formatTSV {
-		t.Errorf("got = %v, want %v", got, formatTSV)
+	if got != core.FormatTSV {
+		t.Errorf("got = %v, want %v", got, core.FormatTSV)
 	}
 }
 
@@ -34,50 +35,14 @@ func TestResolveOutputFormatDefaultsToTheTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if got != formatTable {
-		t.Errorf("got = %v, want %v", got, formatTable)
+	if got != core.FormatTable {
+		t.Errorf("got = %v, want %v", got, core.FormatTable)
 	}
 }
 
 func TestResolveOutputFormatRejectsAnUnknownName(t *testing.T) {
 	if _, err := resolveOutputFormat("", "parquet"); err == nil {
 		t.Error("got no error for an unknown format, want one")
-	}
-}
-
-func TestQueryFailureUsesTheStateChangeReason(t *testing.T) {
-	qe := &types.QueryExecution{Status: &types.QueryExecutionStatus{
-		State:             types.QueryExecutionStateFailed,
-		StateChangeReason: aws.String("SYNTAX_ERROR: line 1:8 mismatched input"),
-	}}
-	err := queryFailure(qe)
-	if err == nil {
-		t.Fatal("got no error, want one")
-	}
-	if !strings.Contains(err.Error(), "SYNTAX_ERROR") {
-		t.Errorf("got = %q, want it to carry the reason", err)
-	}
-}
-
-func TestQueryFailureFallsBackToTheAthenaError(t *testing.T) {
-	qe := &types.QueryExecution{Status: &types.QueryExecutionStatus{
-		State:       types.QueryExecutionStateFailed,
-		AthenaError: &types.AthenaError{ErrorMessage: aws.String("table not found")},
-	}}
-	if err := queryFailure(qe); err == nil || !strings.Contains(err.Error(), "table not found") {
-		t.Errorf("got = %v, want it to carry the Athena error message", err)
-	}
-}
-
-func TestResultLocationOfAnEmptyExecution(t *testing.T) {
-	if got := resultLocation(nil); got != "" {
-		t.Errorf("got = %q, want an empty string", got)
-	}
-	qe := &types.QueryExecution{ResultConfiguration: &types.ResultConfiguration{
-		OutputLocation: aws.String("s3://bucket/key.csv"),
-	}}
-	if got := resultLocation(qe); got != "s3://bucket/key.csv" {
-		t.Errorf("got = %q, want the output location", got)
 	}
 }
 
@@ -91,7 +56,7 @@ func TestPrintStatsShowsTheScannedBytesAndCost(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	printStats(&buf, qe)
+	printStats(&buf, core.StatsOf(qe, core.DefaultPricePerTB))
 
 	got := buf.String()
 	for _, want := range []string{"SUCCEEDED", "2.3s", "2.00 GiB", "abc-123"} {

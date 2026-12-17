@@ -2,6 +2,7 @@ package athq
 
 import (
 	"fmt"
+	"github.com/yteraoka/athq/internal/core"
 	"sort"
 	"strings"
 	"unicode"
@@ -152,23 +153,23 @@ func (m tuiModel) completionCandidates(qualifier, stem string) []string {
 				continue
 			}
 			for _, t := range db.tables {
-				names = append(names, t.name)
+				names = append(names, t.Name)
 			}
 		}
 		for _, c := range m.currentColumns() {
-			names = append(names, c.name)
+			names = append(names, c.Name)
 		}
 	case 1:
 		if db, ok := m.loadedDatabase(parts[0]); ok {
 			for _, t := range db.tables {
-				names = append(names, t.name)
+				names = append(names, t.Name)
 			}
 		}
 	case 2:
 		if db, ok := m.loadedDatabase(parts[0]); ok {
 			if t, ok := findTable(db, parts[1]); ok {
-				for _, c := range t.columns {
-					names = append(names, c.name)
+				for _, c := range t.Columns {
+					names = append(names, c.Name)
 				}
 			}
 		}
@@ -187,13 +188,13 @@ func (m tuiModel) loadedDatabase(name string) (tuiDatabase, bool) {
 	return tuiDatabase{}, false
 }
 
-func findTable(db tuiDatabase, name string) (tuiTable, bool) {
+func findTable(db tuiDatabase, name string) (core.Table, bool) {
 	for _, t := range db.tables {
-		if strings.EqualFold(t.name, name) {
+		if strings.EqualFold(t.Name, name) {
 			return t, true
 		}
 	}
-	return tuiTable{}, false
+	return core.Table{}, false
 }
 
 // matchPrefix keeps the names beginning with stem, sorted and without

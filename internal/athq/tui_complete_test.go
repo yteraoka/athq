@@ -1,6 +1,7 @@
 package athq
 
 import (
+	"github.com/yteraoka/athq/internal/core"
 	"strings"
 	"testing"
 )
@@ -123,7 +124,7 @@ func TestTabDoesNothingWithoutACandidate(t *testing.T) {
 
 func TestTabCompletesTheCommonPrefixAndListsTheRest(t *testing.T) {
 	m := editorTUI(t, "SELECT * FROM analytics.e")
-	m.databases[0].tables = append(m.databases[0].tables, tuiTable{name: "events_raw"})
+	m.databases[0].tables = append(m.databases[0].tables, core.Table{Name: "events_raw"})
 
 	m = pressKey(t, m, "tab")
 	if got := m.editor.Value(); got != "SELECT * FROM analytics.events" {
@@ -139,7 +140,7 @@ func TestTabCompletesTheCommonPrefixAndListsTheRest(t *testing.T) {
 
 func TestFurtherTabsCycleThroughTheCandidates(t *testing.T) {
 	m := editorTUI(t, "SELECT * FROM analytics.e")
-	m.databases[0].tables = append(m.databases[0].tables, tuiTable{name: "events_raw"})
+	m.databases[0].tables = append(m.databases[0].tables, core.Table{Name: "events_raw"})
 
 	m = pressKey(t, m, "tab") // the common prefix, "events"
 	m = pressKey(t, m, "tab")
@@ -158,7 +159,7 @@ func TestFurtherTabsCycleThroughTheCandidates(t *testing.T) {
 
 func TestAnotherKeyEndsTheCompletion(t *testing.T) {
 	m := editorTUI(t, "SELECT * FROM analytics.e")
-	m.databases[0].tables = append(m.databases[0].tables, tuiTable{name: "events_raw"})
+	m.databases[0].tables = append(m.databases[0].tables, core.Table{Name: "events_raw"})
 
 	m = pressKey(t, m, "tab")
 	m = pressKey(t, m, "_")

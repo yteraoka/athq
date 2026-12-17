@@ -295,6 +295,81 @@ athq tbl desc mydb.events
 athq tbl desc events --metadata   # catalog metadata, no query is run
 ```
 
+## Desktop application
+
+`athq-gui` is the same browser as a desktop window, built with
+[Fyne](https://fyne.io): the catalog and the columns of the selected table on
+the left, the query editor and the result on the right.
+
+Every release carries it for macOS (one application for Apple silicon and
+Intel), Windows and Linux, in `athq-gui_*` files next to the command line
+tool's, with their checksums in `athq-gui_checksums.txt`. It is **not signed
+or notarized**.
+
+- **macOS**: with Homebrew,
+
+  ```sh
+  brew tap yteraoka/cask
+  brew trust yteraoka/cask
+  brew install --cask athq-gui
+  ```
+
+  which also removes the quarantine attribute, so Gatekeeper lets it open.
+  From the zip instead, move `athq.app` to `/Applications` and run
+  `xattr -dr com.apple.quarantine /Applications/athq.app` once.
+- **Windows**: unzip `athq-gui.exe` anywhere and run it. SmartScreen warns
+  about an unknown publisher the first time: **More info › Run anyway**.
+- **Linux** (x86_64 and arm64, glibc 2.34 or later): unpack the tar.xz, then
+  `make user-install` in it puts `athq-gui` in `~/.local/bin` and adds it to
+  the desktop's application menu; `sudo make install` installs it in
+  `/usr/local` for everyone. It needs the OpenGL and X11 or Wayland libraries
+  a desktop already has.
+
+To build it from a checkout:
+
+```sh
+go build -o athq-gui ./cmd/athq-gui
+```
+
+Unlike `athq`, it needs cgo and the system's OpenGL headers. On Debian and
+Ubuntu:
+
+```sh
+sudo apt-get install gcc pkg-config libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+```
+
+On macOS the Xcode command line tools are enough, and on Windows a gcc such as
+MSYS2's MinGW-w64. `go test ./...` builds it too, so the same is needed to run
+the tests.
+
+`scripts/package-gui.sh` makes the release files for the platform it runs on
+in `dist/`, with the `fyne` tool pinned in `go.mod`.
+
+It reads the same environment variables as `athq` and accepts `--profile`,
+`--region`, `--workgroup`, `--database`, `--output-location`, `--catalog`,
+`--file` and `--max-rows`. **File › Settings** chooses the AWS profile, the
+region, the work group, the result location, the data catalog and the price
+for the cost estimate, and keeps them for the next start along with the last
+database chosen. A flag wins over a saved setting, which wins over the
+environment. Opened from the desktop, the application does not see the
+`AWS_PROFILE` of a shell, so choosing the profile there is usually needed.
+
+| Key (`cmd` instead of `ctrl` on macOS) | Action |
+| --- | --- |
+| `ctrl+enter` | run the query, or only the selected text |
+| `ctrl+s` / `ctrl+o` | save the query under a name / open a saved one |
+| `ctrl+shift+s` | save the whole result; the format follows the extension |
+| `ctrl+shift+h` | the history: open a query again or show its result |
+| `ctrl+r` | reload the catalog |
+| `ctrl+,` | the settings |
+| `ctrl+c` | copy the selected cell of the result |
+
+Clicking a column inserts its name at the cursor; **Insert** inserts the
+selected table as `database.table`. Above the result, **Copy** takes the
+selected cell, its row, or every row as TSV for a spreadsheet. Saved queries
+and the history are the same files the command line and the terminal browser
+use.
+
 ## License
 
 MIT

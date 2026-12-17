@@ -1,4 +1,4 @@
-package athq
+package core
 
 import (
 	"bytes"
@@ -47,33 +47,33 @@ func resultPage(columns []string, rows ...[]*string) *athena.GetQueryResultsOutp
 }
 
 func TestFormatFromPath(t *testing.T) {
-	if got := formatFromPath("out.json"); got != formatJSON {
-		t.Errorf("out.json: got = %v, want %v", got, formatJSON)
+	if got := FormatFromPath("out.json"); got != FormatJSON {
+		t.Errorf("out.json: got = %v, want %v", got, FormatJSON)
 	}
-	if got := formatFromPath("out.JSONL"); got != formatJSONL {
-		t.Errorf("out.JSONL: got = %v, want %v", got, formatJSONL)
+	if got := FormatFromPath("out.JSONL"); got != FormatJSONL {
+		t.Errorf("out.JSONL: got = %v, want %v", got, FormatJSONL)
 	}
-	if got := formatFromPath("out.tsv"); got != formatTSV {
-		t.Errorf("out.tsv: got = %v, want %v", got, formatTSV)
+	if got := FormatFromPath("out.tsv"); got != FormatTSV {
+		t.Errorf("out.tsv: got = %v, want %v", got, FormatTSV)
 	}
-	if got := formatFromPath("out.txt"); got != formatRaw {
-		t.Errorf("out.txt: got = %v, want %v", got, formatRaw)
+	if got := FormatFromPath("out.txt"); got != FormatRaw {
+		t.Errorf("out.txt: got = %v, want %v", got, FormatRaw)
 	}
-	if got := formatFromPath("result"); got != formatCSV {
-		t.Errorf("no extension: got = %v, want %v", got, formatCSV)
+	if got := FormatFromPath("result"); got != FormatCSV {
+		t.Errorf("no extension: got = %v, want %v", got, FormatCSV)
 	}
 }
 
 func TestParseFormatRejectsUnknown(t *testing.T) {
-	if _, err := parseFormat("yaml"); err == nil {
+	if _, err := ParseFormat("yaml"); err == nil {
 		t.Error("got no error for an unknown format, want one")
 	}
-	f, err := parseFormat("JSON")
+	f, err := ParseFormat("JSON")
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if f != formatJSON {
-		t.Errorf("got = %v, want %v", f, formatJSON)
+	if f != FormatJSON {
+		t.Errorf("got = %v, want %v", f, FormatJSON)
 	}
 }
 
@@ -85,14 +85,14 @@ func TestFetchResultsSkipsHeaderRowOfDML(t *testing.T) {
 		),
 	}}
 
-	rt, err := fetchResults(context.Background(), api, "abc", types.StatementTypeDml, 0)
+	rt, err := FetchResults(context.Background(), api, "abc", types.StatementTypeDml, 0)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if len(rt.rows) != 1 {
-		t.Fatalf("row count: got = %d, want 1", len(rt.rows))
+	if len(rt.Rows) != 1 {
+		t.Fatalf("row count: got = %d, want 1", len(rt.Rows))
 	}
-	if got := *rt.rows[0][0]; got != "1" {
+	if got := *rt.Rows[0][0]; got != "1" {
 		t.Errorf("first value: got = %q, want %q", got, "1")
 	}
 }
@@ -106,14 +106,14 @@ func TestFetchResultsKeepsFirstRowOfUtility(t *testing.T) {
 		),
 	}}
 
-	rt, err := fetchResults(context.Background(), api, "abc", types.StatementTypeUtility, 0)
+	rt, err := FetchResults(context.Background(), api, "abc", types.StatementTypeUtility, 0)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if len(rt.rows) != 2 {
-		t.Fatalf("row count: got = %d, want 2", len(rt.rows))
+	if len(rt.Rows) != 2 {
+		t.Fatalf("row count: got = %d, want 2", len(rt.Rows))
 	}
-	if got := *rt.rows[0][0]; got != "CREATE EXTERNAL TABLE t(" {
+	if got := *rt.Rows[0][0]; got != "CREATE EXTERNAL TABLE t(" {
 		t.Errorf("first value: got = %q, want the CREATE statement", got)
 	}
 }
@@ -128,22 +128,22 @@ func TestFetchResultsStopsAtLimit(t *testing.T) {
 		),
 	}}
 
-	rt, err := fetchResults(context.Background(), api, "abc", types.StatementTypeDml, 2)
+	rt, err := FetchResults(context.Background(), api, "abc", types.StatementTypeDml, 2)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if len(rt.rows) != 2 {
-		t.Errorf("row count: got = %d, want 2", len(rt.rows))
+	if len(rt.Rows) != 2 {
+		t.Errorf("row count: got = %d, want 2", len(rt.Rows))
 	}
-	if !rt.truncated {
+	if !rt.Truncated {
 		t.Error("truncated: got = false, want true")
 	}
 }
 
 func TestWriteSeparatedEscapesAndBlanksNull(t *testing.T) {
-	rt := &resultTable{
-		columns: []column{{name: "a", typ: "varchar"}, {name: "b", typ: "varchar"}},
-		rows: [][]*string{
+	rt := &ResultTable{
+		Columns: []Column{{Name: "a", Type: "varchar"}, {Name: "b", Type: "varchar"}},
+		Rows: [][]*string{
 			{aws.String(`x,y "z"`), nil},
 			{aws.String("line1\nline2"), aws.String("")},
 		},
@@ -159,15 +159,15 @@ func TestWriteSeparatedEscapesAndBlanksNull(t *testing.T) {
 }
 
 func TestWriteJSONUsesColumnTypes(t *testing.T) {
-	rt := &resultTable{
-		columns: []column{
-			{name: "id", typ: "bigint"},
-			{name: "ratio", typ: "double"},
-			{name: "ok", typ: "boolean"},
-			{name: "name", typ: "varchar"},
-			{name: "missing", typ: "varchar"},
+	rt := &ResultTable{
+		Columns: []Column{
+			{Name: "id", Type: "bigint"},
+			{Name: "ratio", Type: "double"},
+			{Name: "ok", Type: "boolean"},
+			{Name: "name", Type: "varchar"},
+			{Name: "missing", Type: "varchar"},
 		},
-		rows: [][]*string{{
+		Rows: [][]*string{{
 			aws.String("42"), aws.String("1.5"), aws.String("true"), aws.String("a&b"), nil,
 		}},
 	}
@@ -182,7 +182,7 @@ func TestWriteJSONUsesColumnTypes(t *testing.T) {
 }
 
 func TestWriteJSONWithNoRows(t *testing.T) {
-	rt := &resultTable{columns: []column{{name: "a", typ: "varchar"}}}
+	rt := &ResultTable{Columns: []Column{{Name: "a", Type: "varchar"}}}
 	var buf bytes.Buffer
 	if err := writeJSON(&buf, rt); err != nil {
 		t.Fatalf("got error %v, want none", err)
@@ -193,9 +193,9 @@ func TestWriteJSONWithNoRows(t *testing.T) {
 }
 
 func TestWriteJSONLWritesOneObjectPerLine(t *testing.T) {
-	rt := &resultTable{
-		columns: []column{{name: "n", typ: "integer"}},
-		rows:    [][]*string{{aws.String("1")}, {aws.String("2")}},
+	rt := &ResultTable{
+		Columns: []Column{{Name: "n", Type: "integer"}},
+		Rows:    [][]*string{{aws.String("1")}, {aws.String("2")}},
 	}
 	var buf bytes.Buffer
 	if err := writeJSONL(&buf, rt); err != nil {
@@ -219,7 +219,7 @@ func TestJSONValueFallsBackToString(t *testing.T) {
 
 func TestRenderTableAlignsNumbersRight(t *testing.T) {
 	var buf bytes.Buffer
-	err := renderTable(&buf, []string{"NAME", "N"}, [][]string{{"ab", "1"}, {"c", "22"}}, []bool{false, true}, 0)
+	err := RenderTable(&buf, []string{"NAME", "N"}, [][]string{{"ab", "1"}, {"c", "22"}}, []bool{false, true}, 0)
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
@@ -232,7 +232,7 @@ func TestRenderTableAlignsNumbersRight(t *testing.T) {
 func TestRenderTableTruncatesToWidth(t *testing.T) {
 	var buf bytes.Buffer
 	long := strings.Repeat("x", 40)
-	if err := renderTable(&buf, []string{"COL"}, [][]string{{long}}, nil, 20); err != nil {
+	if err := RenderTable(&buf, []string{"COL"}, [][]string{{long}}, nil, 20); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {
@@ -246,7 +246,7 @@ func TestRenderTableTruncatesToWidth(t *testing.T) {
 }
 
 func TestSanitizeCellFoldsNewlines(t *testing.T) {
-	if got := sanitizeCell("a\nb\tc"); got != "a b c" {
+	if got := SanitizeCell("a\nb\tc"); got != "a b c" {
 		t.Errorf("got = %q, want %q", got, "a b c")
 	}
 }
@@ -254,7 +254,7 @@ func TestSanitizeCellFoldsNewlines(t *testing.T) {
 func TestRenderTableKeepsLongCellsWhenTheWidthAllows(t *testing.T) {
 	long := strings.Repeat("x", 76)
 	var buf bytes.Buffer
-	if err := renderTable(&buf, []string{"NAME"}, [][]string{{long}}, nil, 200); err != nil {
+	if err := RenderTable(&buf, []string{"NAME"}, [][]string{{long}}, nil, 200); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	if !strings.Contains(buf.String(), long) {
@@ -265,7 +265,7 @@ func TestRenderTableKeepsLongCellsWhenTheWidthAllows(t *testing.T) {
 func TestRenderTableCapsColumnsWhenTheWidthIsUnknown(t *testing.T) {
 	long := strings.Repeat("x", 200)
 	var buf bytes.Buffer
-	if err := renderTable(&buf, []string{"NAME"}, [][]string{{long}}, nil, 0); err != nil {
+	if err := RenderTable(&buf, []string{"NAME"}, [][]string{{long}}, nil, 0); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {

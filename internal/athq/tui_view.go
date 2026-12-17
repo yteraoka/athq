@@ -2,6 +2,7 @@ package athq
 
 import (
 	"fmt"
+	"github.com/yteraoka/athq/internal/core"
 	"strings"
 	"time"
 
@@ -152,7 +153,7 @@ func (m tuiModel) catalogContent() string {
 			}
 			text = marker + " " + db.name
 		} else {
-			text = "    " + db.tables[row.table].name
+			text = "    " + db.tables[row.table].Name
 		}
 
 		line := truncatePad(text, width)
@@ -192,7 +193,7 @@ func (m tuiModel) columnsContent() string {
 
 	nameWidth := 0
 	for _, c := range columns {
-		if n := tuiWidth.StringWidth(c.name); n > nameWidth {
+		if n := tuiWidth.StringWidth(c.Name); n > nameWidth {
 			nameWidth = n
 		}
 	}
@@ -204,11 +205,11 @@ func (m tuiModel) columnsContent() string {
 	lines := make([]string, 0, visible)
 	for i := m.colOffset; i < len(columns) && len(lines) < visible; i++ {
 		c := columns[i]
-		text := truncatePad(c.name, nameWidth) + "  " + c.typ
-		if c.partition {
+		text := truncatePad(c.Name, nameWidth) + "  " + c.Type
+		if c.Partition {
 			text += "  (partition"
-			if c.projection != "" {
-				text += ": " + c.projection
+			if c.Projection != "" {
+				text += ": " + c.Projection
 			}
 			text += ")"
 		}
@@ -216,7 +217,7 @@ func (m tuiModel) columnsContent() string {
 		switch {
 		case i == m.colCursor && m.focus == paneColumns:
 			line = styleTUIRowSelected.Render(line)
-		case c.partition:
+		case c.Partition:
 			line = styleTUIPartition.Render(line)
 		default:
 			line = styleTUIRow.Render(line)
@@ -234,10 +235,10 @@ func (m tuiModel) resultTitle() string {
 		return "result"
 	}
 	suffix := ""
-	if m.result.truncated {
+	if m.result.Truncated {
 		suffix = fmt.Sprintf(" (first %d)", m.maxRows)
 	}
-	return fmt.Sprintf("result: %d rows%s", len(m.result.rows), suffix)
+	return fmt.Sprintf("result: %d rows%s", len(m.result.Rows), suffix)
 }
 
 // headerLine names the work group the queries run in and the S3 location their
@@ -272,7 +273,7 @@ func (m tuiModel) statusLine() string {
 	case m.mode == modeQueryDesc:
 		return styleTUIStatus.Render(padANSI("description: "+m.descIn.View(), width-2))
 	case m.running:
-		text := fmt.Sprintf("%s running %s  (^c to cancel)", m.spinner.View(), formatDuration(time.Since(m.runStart)))
+		text := fmt.Sprintf("%s running %s  (^c to cancel)", m.spinner.View(), core.FormatDuration(time.Since(m.runStart)))
 		return styleTUIStatus.Render(padANSI(text, width-2))
 	case m.statusErr:
 		return styleTUIStatusErr.Render(truncatePad(m.status, width-2))

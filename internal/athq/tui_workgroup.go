@@ -2,12 +2,9 @@ package athq
 
 import (
 	"context"
-	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/athena"
-	"github.com/aws/aws-sdk-go-v2/service/athena/types"
+	"github.com/yteraoka/athq/internal/core"
 )
 
 // outputSetting is where the results of a query will be written, and what
@@ -24,43 +21,27 @@ type msgTUIWorkGroup struct {
 	err    error
 }
 
-func loadWorkGroupCmd(ctx context.Context, c *clients) tea.Cmd {
+func loadWorkGroupCmd(ctx context.Context, svc *core.Service) tea.Cmd {
 	return func() tea.Msg {
-		name := workGroup()
-		out, err := c.athena.GetWorkGroup(ctx, &athena.GetWorkGroupInput{WorkGroup: aws.String(name)})
+		out, err := svc.OutputSetting(ctx)
 		if err != nil {
-			return msgTUIWorkGroup{err: fmt.Errorf("failed to get the work group %s: %w", name, err)}
+			return msgTUIWorkGroup{err: err}
 		}
-		var cfg *types.WorkGroupConfiguration
-		if out.WorkGroup != nil {
-			cfg = out.WorkGroup.Configuration
-		}
-		return msgTUIWorkGroup{output: resolveOutputLocation(outputLocation(), cfg)}
+		return msgTUIWorkGroup{output: outputSettingOf(out)}
 	}
 }
 
-// resolveOutputLocation works out which of the two settings wins.
-func resolveOutputLocation(override string, cfg *types.WorkGroupConfiguration) outputSetting {
-	var groupLocation string
-	var enforced bool
-	if cfg != nil {
-		if cfg.ResultConfiguration != nil {
-			groupLocation = aws.ToString(cfg.ResultConfiguration.OutputLocation)
-		}
-		enforced = aws.ToBool(cfg.EnforceWorkGroupConfiguration)
-	}
-
-	// The work group's own location needs no explanation, since the header
-	// names the work group next to it; the other two cases do.
+// outputSettingOf labels the location with whatever set it. The work group's
+// own location needs no explanation, since the header names the work group
+// next to it; the other two cases do.
+func outputSettingOf(s core.OutputSetting) outputSetting {
 	switch {
-	case override != "" && enforced && groupLocation != "":
-		return outputSetting{location: groupLocation, source: outputLocationSource() + " ignored"}
-	case override != "":
-		return outputSetting{location: override, source: outputLocationSource()}
-	case groupLocation != "":
-		return outputSetting{location: groupLocation}
+	case s.Ignored:
+		return outputSetting{location: s.Location, source: outputLocationSource() + " ignored"}
+	case s.Override:
+		return outputSetting{location: s.Location, source: outputLocationSource()}
 	default:
-		return outputSetting{}
+		return outputSetting{location: s.Location}
 	}
 }
 
@@ -70,5 +51,5 @@ func outputLocationSource() string {
 	if opts.outputLocation != "" {
 		return "--output-location"
 	}
-	return envOutputLocation
+	return core.EnvOutputLocation
 }

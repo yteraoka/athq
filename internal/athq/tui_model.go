@@ -3,7 +3,7 @@ package athq
 import (
 	"context"
 	"fmt"
-	"io"
+	"github.com/yteraoka/athq/internal/core"
 	"os"
 	"os/exec"
 	"strings"
@@ -50,7 +50,7 @@ const (
 
 type msgTUIQueryDone struct {
 	qe     *types.QueryExecution
-	result *resultTable
+	result *core.ResultTable
 	err    error
 }
 
@@ -68,8 +68,8 @@ type msgTUIExternalEdited struct {
 }
 
 type tuiModel struct {
-	ctx     context.Context
-	clients *clients
+	ctx context.Context
+	svc *core.Service
 
 	width, height int
 	ready         bool
@@ -101,7 +101,7 @@ type tuiModel struct {
 	mouseOff bool
 
 	qe      *types.QueryExecution
-	result  *resultTable
+	result  *core.ResultTable
 	errText string
 	maxRows int
 
@@ -120,7 +120,7 @@ type tuiModel struct {
 	descIn       textinput.Model
 	savedName    string
 	savedDesc    string
-	savedQueries []savedQuery
+	savedQueries []core.SavedQuery
 	savedCursor  int
 	savedOffset  int
 
@@ -136,7 +136,7 @@ type tuiModel struct {
 	topHeight, editHeight, resHeight int
 }
 
-func newTUIModel(ctx context.Context, c *clients, initialSQL string, maxRows int) tuiModel {
+func newTUIModel(ctx context.Context, svc *core.Service, initialSQL string, maxRows int) tuiModel {
 	ta := textarea.New()
 	ta.Placeholder = "SELECT ..."
 	ta.ShowLineNumbers = true
@@ -165,7 +165,7 @@ func newTUIModel(ctx context.Context, c *clients, initialSQL string, maxRows int
 
 	m := tuiModel{
 		ctx:           ctx,
-		clients:       c,
+		svc:           svc,
 		focus:         paneCatalog,
 		workGroupName: workGroup(),
 		wgLoading:     true,
@@ -189,7 +189,7 @@ func newTUIModel(ctx context.Context, c *clients, initialSQL string, maxRows int
 }
 
 func (m tuiModel) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, loadDatabasesCmd(m.ctx, m.clients), loadWorkGroupCmd(m.ctx, m.clients))
+	return tea.Batch(m.spinner.Tick, loadDatabasesCmd(m.ctx, m.svc), loadWorkGroupCmd(m.ctx, m.svc))
 }
 
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -648,7 +648,7 @@ func (m tuiModel) handleSaveKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.status = "saving to " + path + "…"
 		m.statusErr = false
-		return m, saveResultCmd(m.ctx, m.clients, m.qe, path)
+		return m, saveResultCmd(m.ctx, m.svc, m.qe, path)
 	}
 	var cmd tea.Cmd
 	m.saveIn, cmd = m.saveIn.Update(msg)
@@ -692,7 +692,7 @@ func (m tuiModel) handleCatalogKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.catCursor, m.catOffset = 0, 0
 		m.status = "reloading the catalog…"
 		m.statusErr = false
-		return m, tea.Batch(m.spinner.Tick, loadDatabasesCmd(m.ctx, m.clients))
+		return m, tea.Batch(m.spinner.Tick, loadDatabasesCmd(m.ctx, m.svc))
 	}
 	m.clampCatalogCursor()
 	return m, nil
@@ -717,7 +717,7 @@ func (m tuiModel) handleColumnsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.setFocus(paneCatalog)
 	case key.Matches(msg, tuiKeys.Insert), key.Matches(msg, tuiKeys.Toggle):
 		if m.colCursor < len(columns) {
-			return m.insert(columns[m.colCursor].name)
+			return m.insert(columns[m.colCursor].Name)
 		}
 	}
 	if m.colCursor >= len(columns) {
@@ -753,7 +753,7 @@ func (m tuiModel) toggleDatabase(i int) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	if db.expanded && !db.loaded && !db.loading {
 		db.loading = true
-		cmd = loadTablesCmd(m.ctx, m.clients, db.name)
+		cmd = loadTablesCmd(m.ctx, m.svc, db.name)
 	}
 	m.rows = catalogRows(m.databases)
 	m.clampCatalogCursor()
@@ -770,7 +770,7 @@ func (m tuiModel) insertCurrentName() (tea.Model, tea.Cmd) {
 		return m.insert(m.databases[row.db].name)
 	}
 	db := m.databases[row.db]
-	return m.insert(db.name + "." + db.tables[row.table].name)
+	return m.insert(db.name + "." + db.tables[row.table].Name)
 }
 
 func (m tuiModel) insert(text string) (tea.Model, tea.Cmd) {
@@ -797,7 +797,7 @@ func (m tuiModel) startQuery() (tea.Model, tea.Cmd) {
 	m.runStart = time.Now()
 	m.status = ""
 	m.statusErr = false
-	return m, tea.Batch(m.spinner.Tick, runQueryTUICmd(ctx, m.clients, sql, m.maxRows))
+	return m, tea.Batch(m.spinner.Tick, runQueryTUICmd(ctx, m.svc, sql, m.maxRows))
 }
 
 func (m tuiModel) startSave() (tea.Model, tea.Cmd) {
@@ -859,12 +859,12 @@ func (m tuiModel) currentRow() (catalogRow, bool) {
 }
 
 // currentColumns returns the columns of the table under the catalog cursor.
-func (m tuiModel) currentColumns() []tuiColumn {
+func (m tuiModel) currentColumns() []core.TableColumn {
 	row, ok := m.currentRow()
 	if !ok || row.isDatabase() {
 		return nil
 	}
-	return m.databases[row.db].tables[row.table].columns
+	return m.databases[row.db].tables[row.table].Columns
 }
 
 func (m tuiModel) currentTableName() string {
@@ -873,7 +873,7 @@ func (m tuiModel) currentTableName() string {
 		return ""
 	}
 	db := m.databases[row.db]
-	return db.name + "." + db.tables[row.table].name
+	return db.name + "." + db.tables[row.table].Name
 }
 
 func (m *tuiModel) clampCatalogCursor() {
@@ -901,56 +901,52 @@ func scrollOffset(cursor, offset, visible int) int {
 	return offset
 }
 
-func runQueryTUICmd(ctx context.Context, c *clients, sql string, maxRows int) tea.Cmd {
+func runQueryTUICmd(ctx context.Context, svc *core.Service, sql string, maxRows int) tea.Cmd {
 	return func() tea.Msg {
-		qe, err := runStatement(ctx, c, sql, newDiscardProgress())
+		qe, err := svc.RunStatement(ctx, sql, nil)
 		if err != nil {
 			return msgTUIQueryDone{qe: qe, err: err}
 		}
-		rt, err := fetchResults(ctx, c.athena, aws.ToString(qe.QueryExecutionId), qe.StatementType, maxRows)
+		rt, err := svc.FetchResult(ctx, qe, maxRows)
 		return msgTUIQueryDone{qe: qe, result: rt, err: err}
 	}
 }
 
-func saveResultCmd(ctx context.Context, c *clients, qe *types.QueryExecution, path string) tea.Cmd {
+func saveResultCmd(ctx context.Context, svc *core.Service, qe *types.QueryExecution, path string) tea.Cmd {
 	return func() tea.Msg {
 		// Saving always writes every row, not just the ones on screen.
-		err := emitResults(ctx, c, io.Discard, qe, path, formatFromPath(path), 0)
+		err := svc.SaveResult(ctx, qe, path)
 		return msgTUISaved{path: path, err: err}
 	}
 }
 
-func queryStatsLine(qe *types.QueryExecution, rt *resultTable) string {
-	var scanned, millis int64
-	if qe != nil && qe.Statistics != nil {
-		scanned = aws.ToInt64(qe.Statistics.DataScannedInBytes)
-		millis = aws.ToInt64(qe.Statistics.TotalExecutionTimeInMillis)
-	}
+func queryStatsLine(qe *types.QueryExecution, rt *core.ResultTable) string {
+	st := core.StatsOf(qe, coreConfig().PricePerTB)
 	rows := 0
 	if rt != nil {
-		rows = len(rt.rows)
+		rows = len(rt.Rows)
 	}
 	more := ""
-	if rt != nil && rt.truncated {
+	if rt != nil && rt.Truncated {
 		more = "+"
 	}
 	return fmt.Sprintf("%d%s rows in %s, scanned %s (~$%.4f)",
 		rows, more,
-		formatDuration(time.Duration(millis)*time.Millisecond),
-		humanBytes(scanned),
-		estimateCost(scanned, pricePerTB()),
+		core.FormatDuration(st.Elapsed),
+		core.HumanBytes(st.ScannedBytes),
+		st.EstimatedCost,
 	)
 }
 
-func renderResultContent(rt *resultTable) string {
-	if rt == nil || len(rt.columns) == 0 {
+func renderResultContent(rt *core.ResultTable) string {
+	if rt == nil || len(rt.Columns) == 0 {
 		return styleTUIDim.Render("(no result)")
 	}
 	var sb strings.Builder
-	if err := writeTable(&sb, rt, 0); err != nil {
+	if err := core.WriteResult(&sb, rt, core.FormatTable, 0); err != nil {
 		return err.Error()
 	}
-	if len(rt.rows) == 0 {
+	if len(rt.Rows) == 0 {
 		sb.WriteString(styleTUIDim.Render("(no rows)") + "\n")
 	}
 	return strings.TrimRight(sb.String(), "\n")

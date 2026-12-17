@@ -1,6 +1,7 @@
 package athq
 
 import (
+	"github.com/yteraoka/athq/internal/core"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func workGroupConfig(location string, enforced bool) *types.WorkGroupConfigurati
 }
 
 func TestResolveOutputLocation(t *testing.T) {
-	t.Setenv(envOutputLocation, "")
+	t.Setenv(core.EnvOutputLocation, "")
 	opts.outputLocation = ""
 
 	tests := []struct {
@@ -35,19 +36,19 @@ func TestResolveOutputLocation(t *testing.T) {
 			name:     "an override wins",
 			override: "s3://mine/",
 			cfg:      workGroupConfig("s3://wg/", false),
-			want:     outputSetting{location: "s3://mine/", source: envOutputLocation},
+			want:     outputSetting{location: "s3://mine/", source: core.EnvOutputLocation},
 		},
 		{
 			name:     "an enforcing work group ignores the override",
 			override: "s3://mine/",
 			cfg:      workGroupConfig("s3://wg/", true),
-			want:     outputSetting{location: "s3://wg/", source: envOutputLocation + " ignored"},
+			want:     outputSetting{location: "s3://wg/", source: core.EnvOutputLocation + " ignored"},
 		},
 		{
 			name:     "an enforcing work group without a location leaves the override",
 			override: "s3://mine/",
 			cfg:      workGroupConfig("", true),
-			want:     outputSetting{location: "s3://mine/", source: envOutputLocation},
+			want:     outputSetting{location: "s3://mine/", source: core.EnvOutputLocation},
 		},
 		{
 			name: "nothing is set anywhere",
@@ -63,7 +64,7 @@ func TestResolveOutputLocation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := resolveOutputLocation(tt.override, tt.cfg); got != tt.want {
+			if got := outputSettingOf(core.ResolveOutputLocation(tt.override, tt.cfg)); got != tt.want {
 				t.Errorf("got = %+v, want %+v", got, tt.want)
 			}
 		})
@@ -82,7 +83,7 @@ func TestOutputLocationSourceNamesTheFlag(t *testing.T) {
 func TestHeaderShowsTheWorkGroupAndTheOutputLocation(t *testing.T) {
 	m := loadedTUI(t)
 
-	next, _ := m.Update(msgTUIWorkGroup{output: resolveOutputLocation("", workGroupConfig("s3://results/prefix/", false))})
+	next, _ := m.Update(msgTUIWorkGroup{output: outputSettingOf(core.ResolveOutputLocation("", workGroupConfig("s3://results/prefix/", false)))})
 	m = next.(tuiModel)
 
 	header := stripANSI(strings.Split(m.View().Content, "\n")[0])
@@ -96,11 +97,11 @@ func TestHeaderShowsTheWorkGroupAndTheOutputLocation(t *testing.T) {
 func TestHeaderNamesTheOverrideThatSetTheLocation(t *testing.T) {
 	m := loadedTUI(t)
 
-	next, _ := m.Update(msgTUIWorkGroup{output: resolveOutputLocation("s3://mine/", workGroupConfig("s3://wg/", false))})
+	next, _ := m.Update(msgTUIWorkGroup{output: outputSettingOf(core.ResolveOutputLocation("s3://mine/", workGroupConfig("s3://wg/", false)))})
 	m = next.(tuiModel)
 
 	header := stripANSI(strings.Split(m.View().Content, "\n")[0])
-	if !strings.Contains(header, "s3://mine/ ("+envOutputLocation+")") {
+	if !strings.Contains(header, "s3://mine/ ("+core.EnvOutputLocation+")") {
 		t.Errorf("the header %q does not say where the location came from", header)
 	}
 }
@@ -136,7 +137,7 @@ func TestHeaderSaysWhenTheWorkGroupCannotBeRead(t *testing.T) {
 
 func TestHeaderKeepsTheExplicitLocationWhenTheWorkGroupCannotBeRead(t *testing.T) {
 	m := loadedTUI(t)
-	t.Setenv(envOutputLocation, "s3://mine/")
+	t.Setenv(core.EnvOutputLocation, "s3://mine/")
 
 	next, _ := m.Update(msgTUIWorkGroup{err: errTest})
 	m = next.(tuiModel)
@@ -150,7 +151,7 @@ func TestHeaderKeepsTheExplicitLocationWhenTheWorkGroupCannotBeRead(t *testing.T
 func TestHeaderSaysWhenNoLocationIsSetAnywhere(t *testing.T) {
 	m := loadedTUI(t)
 
-	next, _ := m.Update(msgTUIWorkGroup{output: resolveOutputLocation("", workGroupConfig("", false))})
+	next, _ := m.Update(msgTUIWorkGroup{output: outputSettingOf(core.ResolveOutputLocation("", workGroupConfig("", false)))})
 	m = next.(tuiModel)
 
 	header := stripANSI(strings.Split(m.View().Content, "\n")[0])
