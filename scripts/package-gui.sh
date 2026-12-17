@@ -31,6 +31,15 @@ mkdir -p "$dist"
 # application's linker flags.
 fyne="$(GOFLAGS='' go tool -n fyne)"
 
+# fyne adds -D_FORTIFY_SOURCE=3 to the C flags except on Ubuntu amd64, but
+# Ubuntu's gcc defines it already, and runtime/cgo, built with -Werror, then
+# fails as it is redefined (on Ubuntu arm64). fyne puts its flags after these,
+# so drop the built-in definition and define the same value fyne does, which
+# is no redefinition.
+if [[ "$goos" == linux ]]; then
+	export CGO_CFLAGS="${CGO_CFLAGS:+$CGO_CFLAGS }-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
+fi
+
 # fyne reads the linker flags from GOFLAGS, which is split on spaces.
 export GOFLAGS="-ldflags=-X=main.version=$version -ldflags=-X=main.commit=$commit -ldflags=-X=main.date=$date"
 
