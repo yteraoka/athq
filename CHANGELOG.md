@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.4.1](https://github.com/yteraoka/athq/compare/v1.4.0...v1.4.1) - 2026-12-25
+
+- Update aws-sdk-go-v2 monorepo by @renovate[bot] in https://github.com/yteraoka/athq/pull/142
+- Update Songmu/tagpr action to v1.22.1 by @renovate[bot] in https://github.com/yteraoka/athq/pull/144
+- Update actions/create-github-app-token action to v3.5.0 by @renovate[bot] in https://github.com/yteraoka/athq/pull/145
+- Update module github.com/mattn/go-runewidth to v0.0.34 by @renovate[bot] in https://github.com/yteraoka/athq/pull/148
+- Update aws-sdk-go-v2 monorepo by @renovate[bot] in https://github.com/yteraoka/athq/pull/147
+- Update golangci/golangci-lint-action action to v10 by @renovate[bot] in https://github.com/yteraoka/athq/pull/146
+- Update GUI cask postflight hook syntax and error handling by @yteraoka in https://github.com/yteraoka/athq/pull/149
+
 ## [v1.4.0](https://github.com/yteraoka/athq/compare/v1.3.4...v1.4.0) - 2026-12-17
 
 - Update aws-sdk-go-v2 monorepo by @renovate[bot] in https://github.com/yteraoka/athq/pull/137
